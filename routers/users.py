@@ -49,7 +49,6 @@ def get_user(user_id : int, db: Annotated[Session, Depends(get_db)]):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
 
     
-
 @router.patch('/{user_id}', response_model=UserPrivate)
 def user_update_partial(user_id: int, data: UserUpdate, db: Annotated[Session, Depends(get_db)]):
 

@@ -24,10 +24,10 @@ class UserPublic(BaseModel):
     id: int
     username: str
     role: str
-    
         
 class UserPrivate(UserPublic):
     email: EmailStr
+
 
 class TodoBase(BaseModel):
     model_config= ConfigDict(from_attributes=True)
@@ -37,7 +37,6 @@ class TodoBase(BaseModel):
     description: str = Field(min_length=1, max_length=200)
     completed: bool = Field(default= False)
     priority: int = Field(gt=0, lt=6)
-    
 
 class TodoCreate(TodoBase):
     user_id: int
