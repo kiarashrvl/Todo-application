@@ -1,0 +1,44 @@
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class UserBase(BaseModel):
+    username: str = Field(min_length=3, max_length=25)
+    email: EmailStr = Field(max_length=120)
+
+class UserCreate(UserBase): 
+    password: str = Field(min_length=8)
+    birth_date: date
+
+class UserUpdate(UserBase):
+    username: str | None = Field(min_length=3, max_length=25, default=None)
+    email: EmailStr | None = Field(max_length=120, default=None)
+    birth_date: date | None = Field(default=None)
+
+class UserPublic(BaseModel):
+    model_config= ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+        
+class UserPrivate(UserPublic):
+    email: EmailStr
+
+class TodoBase(BaseModel):
+    model_config= ConfigDict(from_attributes=True)
+
+    id: int
+    title: str = Field(min_length=3, max_length=50)
+    description: str = Field(min_length=1, max_length=200)
+    completed: bool = Field(default= False)
+    priority: int = Field(gt=0, lt=6)
+    
+
+class TodoCreate(TodoBase):
+    user_id: int
+
+class TodoResponse(TodoBase):
+    date_deployed: datetime
+    user_id: int
+    author: UserPublic
