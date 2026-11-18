@@ -26,7 +26,10 @@ def create_user(user: UserCreate, db: Annotated[Session, Depends(get_db)]):
 
     new_user = models.User(
         username = user.username,
-        email = user.email.lower()
+        email = user.email.lower(),
+        hashed_password = user.password,
+        birth_date = user.birth_date,
+        role = user.role
     )
     db.add(new_user)
     db.commit()
@@ -61,7 +64,7 @@ def user_update_partial(user_id: int, data: UserUpdate, db: Annotated[Session, D
         if existing_username:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist')
 
-    if data.username is not None and user.email.lower() != data.email.lower():
+    if data.email is not None and user.email.lower() != data.email.lower():
         result = db.execute(select(models.User).where(func.lower(models.User.email) == data.email.lower()))
         existing_email = result.scalars().first()
         if existing_email:
@@ -71,6 +74,10 @@ def user_update_partial(user_id: int, data: UserUpdate, db: Annotated[Session, D
         user.username = data.username
     if data.email is not None:
         user.email = data.email.lower()
+    if data.birth_date is not None:
+        user.birth_date = data.birth_date
+    if data.role is not None:
+        user.role = data.role.lower()
 
     db.commit()
     db.refresh(user)
