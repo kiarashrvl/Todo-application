@@ -51,3 +51,8 @@ class TodoUpdate(BaseModel):
     description: str | None = Field(min_length=1, max_length=200, default=None)
     completed: bool | None = Field(default=None)
     priority: int | None = Field(gt=0, lt=6, default=None)
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
