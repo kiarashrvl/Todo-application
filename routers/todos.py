@@ -1,0 +1,67 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import models
+from database import get_db
+from schema import TodoCreate, TodoResponse, TodoUpdate
+
+router = APIRouter()
+
+
+@router.post('', status_code=status.HTTP_201_CREATED)
+def create_todo(todo: TodoCreate, db: Annotated[Session, Depends(get_db)]):
+
+    new_todo = models.Todo(
+        title = todo.title,
+        description = todo.description,
+        completed = todo.completed,
+        priority = todo.priority,
+        user_id = todo.user_id
+    )
+    db.add(new_todo)
+    db.commit()
+    db.refresh(new_todo)
+
+    return new_todo
+
+
+@router.get('/{todo_id}', response_model=TodoResponse)
+def get_todo(todo_id: int, db: Annotated[Session, Depends(get_db)]):
+
+    result = db.execute(select(models.Todo).where(models.Todo.id == todo_id))
+    todo = result.scalars().first()
+    if todo:
+        return todo
+    
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Todo not found')
+
+
+@router.patch('/{todo_id}', response_model=TodoResponse)
+def update_todo(todo_id: int, edited_todo: TodoUpdate, db: Annotated[Session, Depends(get_db)]):
+
+    result = db.execute(select(models.Todo).where(models.Todo.id == todo_id))
+    todo = result.scalars().first()
+    if not todo:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Todo not found')
+
+    updated_todo = edited_todo.model_dump(exclude_unset=True)
+    for key, value in updated_todo.items():
+        setattr(todo, key, value)
+    db.commit()
+    db.refresh(todo)
+    return todo
+
+
+@router.delete('/{todo_id}', status_code=status.HTTP_204_NO_CONTENT)
+def delete_todo(todo_id: int, db: Annotated[Session, Depends(get_db)]):
+
+    result = db.execute(select(models.Todo).where(models.Todo.id == todo_id))
+    todo = result.scalars().first()
+    if not todo:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Todo not found')
+
+    db.delete(todo)
+    db.commit()

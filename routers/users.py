@@ -50,33 +50,33 @@ def get_user(user_id : int, db: Annotated[Session, Depends(get_db)]):
 
     
 @router.patch('/{user_id}', response_model=UserPrivate)
-def user_update_partial(user_id: int, data: UserUpdate, db: Annotated[Session, Depends(get_db)]):
+def user_update_partial(user_id: int, edited_user: UserUpdate, db: Annotated[Session, Depends(get_db)]):
 
     result = db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user: 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
 
-    if data.username is not None and user.username.lower() != data.username.lower():
-        result = db.execute(select(models.User).where(func.lower(models.User.username) == data.username.lower()))
+    if edited_user.username is not None and user.username.lower() != edited_user.username.lower():
+        result = db.execute(select(models.User).where(func.lower(models.User.username) == edited_user.username.lower()))
         existing_username = result.scalars().first()
         if existing_username:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist')
 
-    if data.email is not None and user.email.lower() != data.email.lower():
-        result = db.execute(select(models.User).where(func.lower(models.User.email) == data.email.lower()))
+    if edited_user.email is not None and user.email.lower() != edited_user.email.lower():
+        result = db.execute(select(models.User).where(func.lower(models.User.email) == edited_user.email.lower()))
         existing_email = result.scalars().first()
         if existing_email:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Email already exist')
 
-    if data.username is not None:
-        user.username = data.username
-    if data.email is not None:
-        user.email = data.email.lower()
-    if data.birth_date is not None:
-        user.birth_date = data.birth_date
-    if data.role is not None:
-        user.role = data.role.lower()
+    if edited_user.username is not None:
+        user.username = edited_user.username
+    if edited_user.email is not None:
+        user.email = edited_user.email.lower()
+    if edited_user.birth_date is not None:
+        user.birth_date = edited_user.birth_date
+    if edited_user.role is not None:
+        user.role = edited_user.role.lower()
 
     db.commit()
     db.refresh(user)

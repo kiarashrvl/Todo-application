@@ -30,9 +30,6 @@ class UserPrivate(UserPublic):
 
 
 class TodoBase(BaseModel):
-    model_config= ConfigDict(from_attributes=True)
-
-    id: int
     title: str = Field(min_length=3, max_length=50)
     description: str = Field(min_length=1, max_length=200)
     completed: bool = Field(default= False)
@@ -42,6 +39,15 @@ class TodoCreate(TodoBase):
     user_id: int
 
 class TodoResponse(TodoBase):
+    model_config= ConfigDict(from_attributes=True)
+    
+    id: int
     date_deployed: datetime
     user_id: int
     author: UserPublic
+
+class TodoUpdate(BaseModel):
+    title: str | None = Field(min_length=3, max_length=50, default=None)
+    description: str | None = Field(min_length=1, max_length=200, default=None)
+    completed: bool | None = Field(default=None)
+    priority: int | None = Field(gt=0, lt=6, default=None)

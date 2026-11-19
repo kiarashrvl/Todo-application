@@ -4,13 +4,14 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as starletteHTTPException
 
 from database import Base, engine
-from routers import users
+from routers import todos, users
 
 app = FastAPI()
 
 Base.metadata.create_all(bind=engine)
 
 app.include_router(router=users.router, prefix='/api/users', tags=['users'])
+app.include_router(router=todos.router, prefix='/api/todos', tags=['todos'])
 
 
 @app.exception_handler(starletteHTTPException)
