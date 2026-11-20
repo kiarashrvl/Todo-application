@@ -15,7 +15,6 @@ from schema import TodoResponse, Token, UserCreate, UserPrivate, UserPublic, Use
 router = APIRouter()
 
 
-
 @router.post('', status_code=status.HTTP_201_CREATED, response_model=UserPrivate)
 def create_user(user: UserCreate, db: Annotated[Session, Depends(get_db)]):
     
@@ -73,7 +72,10 @@ def get_user(user_id : int, db: Annotated[Session, Depends(get_db)]):
 
     
 @router.patch('/{user_id}', response_model=UserPrivate)
-def user_update_partial(user_id: int, edited_user: UserUpdate, db: Annotated[Session, Depends(get_db)]):
+def user_update_partial(user_id: int, edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
+
+    if current_user.id != user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to update this user')
 
     result = db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
@@ -107,8 +109,11 @@ def user_update_partial(user_id: int, edited_user: UserUpdate, db: Annotated[Ses
 
 
 @router.delete('/{user_id}', status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: int, db: Annotated[Session, Depends(get_db)]):
-
+def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
+    
+    if current_user.id != user_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to update this user')
+    
     result = db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user:

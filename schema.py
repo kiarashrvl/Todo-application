@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class UserBase(BaseModel):
     username: str = Field(min_length=3, max_length=25)
     email: EmailStr = Field(max_length=120)
-    role: str
+    role: str = Field(default= 'user')
 
 class UserCreate(UserBase): 
     password: str = Field(min_length=8)
@@ -36,7 +36,7 @@ class TodoBase(BaseModel):
     priority: int = Field(gt=0, lt=6)
 
 class TodoCreate(TodoBase):
-    user_id: int
+    pass
 
 class TodoResponse(TodoBase):
     model_config= ConfigDict(from_attributes=True)
