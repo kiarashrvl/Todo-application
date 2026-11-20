@@ -7,24 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 import models
-from auth import create_access_token, hash_password, verify_password
+from auth import CurrentUser, create_access_token, hash_password, verify_password
 from config import settings
 from database import get_db
 from schema import TodoResponse, Token, UserCreate, UserPrivate, UserPublic, UserUpdate
 
 router = APIRouter()
 
-@router.post('/token', response_model=Token)
-def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: Annotated[Session, Depends(get_db)]):
-
-    result = db.execute(select(models.User).where(func.lower(models.User.email) == form_data.username.lower()))
-    user = result.scalars().first()
-    if not user or not verify_password(form_data.password, user.hashed_password): 
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Incorrect email or password!', headers={'WWW-Authenticate': 'Bearer'})
-
-    access_token_expire = timedelta(minutes= settings.access_token_expire_minutes)
-    access_token = create_access_token(data= {'sub': str(user.id)}, expire_delta= access_token_expire)
-    return Token(access_token= access_token, token_type='Bearer')
 
 
 @router.post('', status_code=status.HTTP_201_CREATED, response_model=UserPrivate)
@@ -53,6 +42,24 @@ def create_user(user: UserCreate, db: Annotated[Session, Depends(get_db)]):
 
     return new_user
 
+
+@router.post('/token', response_model=Token)
+def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: Annotated[Session, Depends(get_db)]):
+
+    result = db.execute(select(models.User).where(func.lower(models.User.email) == form_data.username.lower()))
+    user = result.scalars().first()
+    if not user or not verify_password(form_data.password, user.hashed_password): 
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Incorrect email or password!', headers={'WWW-Authenticate': 'Bearer'})
+
+    access_token_expire = timedelta(minutes= settings.access_token_expire_minutes)
+    access_token = create_access_token(data= {'sub': str(user.id)}, expire_delta= access_token_expire)
+    return Token(access_token= access_token, token_type='Bearer')
+
+
+@router.get('/me', response_model=UserPrivate)
+def get_current_user(current_user: CurrentUser):
+
+    return current_user
 
 @router.get('/{user_id}', response_model=UserPublic)
 def get_user(user_id : int, db: Annotated[Session, Depends(get_db)]):
