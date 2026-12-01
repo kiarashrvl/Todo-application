@@ -1,0 +1,148 @@
+:root {
+  --gray-100: #f2f2f2;
+  --gray-200: #d9d9d9;
+  --gray-300: #808080;
+  --gray-400: #333333;
+  --gray-500: #262626;
+  --gray-600: #1a1a1a;
+  --gray-700: #0d0d0d;
+  --purple: #8284fa;
+  --purple-dark: #5e60ce;
+  --blue: #4ea8de;
+  --blue-dark: #1e6f9f;
+  --danger: #e25858;
+}
+
+* {
+  box-sizing: inherit;
+  margin: 0;
+  padding: 0;
+  font-family: "Poppins", sans-serif;
+  transition: all 0.5s;
+}
+
+html {
+  box-sizing: border-box;
+}
+
+.hidden {
+  display: none;
+}
+
+.site--header {
+  background-color: var(--gray-700);
+  height: 8rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding-bottom: 1.5rem;
+}
+
+main {
+  height: calc(100vh - 8rem);
+  background-color: var(--gray-600);
+}
+
+.content {
+  transform: translateY(-1.5rem);
+  display: flex;
+  justify-content: center;
+}
+
+.login {
+  width: 25rem;
+  border: 1px solid var(--gray-700);
+  border-radius: 1rem;
+  background-color: var(--gray-500);
+  color: var(--gray-100);
+  padding: 2rem 2.5rem;
+}
+
+.login h1 {
+  font-size: 36px;
+  margin-bottom: 1rem;
+  background: linear-gradient(var(--blue), var(--purple-dark));
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.login .input-box {
+  width: 100%;
+  height: 3rem;
+  align-items: center;
+  display: flex;
+  margin-bottom: 0.8rem;
+  position: relative;
+}
+
+.input-box input {
+  width: 100%;
+  height: 100%;
+  background-color: var(--gray-100);
+  border: none;
+  outline: none;
+  border: 2px solid var(--gray-700);
+  border-radius: 2rem;
+  font-size: 16px;
+  padding: 1rem 3rem 1rem 1rem;
+}
+
+.input-box ::placeholder {
+  color: var(--gray-600);
+}
+
+.input-box img {
+  position: absolute;
+  right: 1rem;
+}
+
+.login .remember-forgot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  margin: -0.5rem 0 1rem;
+}
+
+.remember-forgot label input {
+  accent-color: var(--gray-100);
+}
+
+.remember-forgot a {
+  color: var(--gray-100);
+  text-decoration: none;
+}
+
+.remember-forgot a:hover {
+  text-decoration: underline;
+}
+
+.login .btn {
+  width: 100%;
+  height: 2.5rem;
+  background-color: var(--gray-100);
+  color: var(--gray-700);
+  border: none;
+  outline: none;
+  border-radius: 2rem;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.login .register-link {
+  font-size: 14px;
+  text-align: center;
+  margin-top: 1rem;
+}
+
+.register-link p a {
+  color: var(--gray-100);
+  text-decoration: none;
+  font-weight: 400;
+}
+
+.register-link p a:hover {
+  text-decoration: underline;
+}

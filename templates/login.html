@@ -1,0 +1,27 @@
+{% extends "layout.html" %} {% block content %}
+<div class="login">
+  <form action="">
+    <h1>Login</h1>
+    <div class="input-box">
+      <input type="text" placeholder="Username" required />
+      <img src="/static/icons/icons8-user-30.png" alt="" />
+    </div>
+
+    <div class="input-box">
+      <input type="password" placeholder="Password" required />
+      <img src="/static/icons/icons8-lock-30.png" alt="" />
+    </div>
+
+    <div class="remember-forgot">
+      <label for=""><input type="checkbox" /> Remember me</label>
+      <a href="#">Forgot password?</a>
+    </div>
+
+    <button type="submit" class="btn">Login</button>
+
+    <div class="register-link">
+      <p>Don't have an account? <a href="#">Register</a></p>
+    </div>
+  </form>
+</div>
+{% endblock %}
