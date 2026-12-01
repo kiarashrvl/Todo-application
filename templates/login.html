@@ -1,15 +1,33 @@
 {% extends "layout.html" %} {% block content %}
 <div class="login">
-  <form action="">
+  <form id="loginForm">
     <h1>Login</h1>
     <div class="input-box">
-      <input type="text" placeholder="Username" required />
-      <img src="/static/icons/icons8-user-30.png" alt="" />
+      <input
+        type="email"
+        placeholder="Email"
+        id="email"
+        name="username"
+        required
+      />
+      <img
+        src="{{ url_for('static', path='icons/icons8-email-30.png') }}"
+        alt=""
+      />
     </div>
 
     <div class="input-box">
-      <input type="password" placeholder="Password" required />
-      <img src="/static/icons/icons8-lock-30.png" alt="" />
+      <input
+        type="password"
+        placeholder="Password"
+        id="password"
+        name="password"
+        required
+      />
+      <img
+        src="{{ url_for('static', path='icons/icons8-lock-30.png') }}"
+        alt=""
+      />
     </div>
 
     <div class="remember-forgot">
@@ -20,8 +38,40 @@
     <button type="submit" class="btn">Login</button>
 
     <div class="register-link">
-      <p>Don't have an account? <a href="#">Register</a></p>
+      <p>
+        Don't have an account?
+        <a href="{{ url_for('register_page') }}">Register</a>
+      </p>
     </div>
   </form>
 </div>
-{% endblock %}
+{% endblock content%} {% block scripts %}
+<script>
+  const loginForm = document.getElementById("loginForm");
+
+  loginForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+
+    const formData = new FormData(loginForm);
+
+    try {
+      const response = await fetch("/api/users/token", {
+        method: "Post",
+        body: formData,
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+
+        localStorage.setItem("access_token", data.access_token);
+        console.log("u loged in");
+      } else {
+        const error = await response.json();
+        throw new Error(error);
+      }
+    } catch (err) {
+      console.log(err);
+    }
+  });
+</script>
+{% endblock scripts%}

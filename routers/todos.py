@@ -2,7 +2,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 import models
 from auth import CurrentUser
@@ -13,7 +14,7 @@ router = APIRouter()
 
 
 @router.post('', status_code=status.HTTP_201_CREATED)
-def create_todo(todo: TodoCreate, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
+async def create_todo(todo: TodoCreate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
 
     new_todo = models.Todo(
         title = todo.title,
@@ -23,16 +24,16 @@ def create_todo(todo: TodoCreate, current_user: CurrentUser, db: Annotated[Sessi
         user_id = current_user.id
     )
     db.add(new_todo)
-    db.commit()
-    db.refresh(new_todo)
+    await db.commit()
+    await db.refresh(new_todo, attribute_names=['author'])
 
     return new_todo
 
 
 @router.get('/{todo_id}', response_model=TodoResponse)
-def get_todo(todo_id: int, db: Annotated[Session, Depends(get_db)]):
+async def get_todo(todo_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
 
-    result = db.execute(select(models.Todo).where(models.Todo.id == todo_id))
+    result = await db.execute(select(models.Todo).options(selectinload(models.Todo.author)).where(models.Todo.id == todo_id))
     todo = result.scalars().first()
     if todo:
         return todo
@@ -41,9 +42,9 @@ def get_todo(todo_id: int, db: Annotated[Session, Depends(get_db)]):
 
 
 @router.patch('/{todo_id}', response_model=TodoResponse)
-def update_todo(todo_id: int, edited_todo: TodoUpdate, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
+async def update_todo(todo_id: int, edited_todo: TodoUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
 
-    result = db.execute(select(models.Todo).where(models.Todo.id == todo_id))
+    result = await db.execute(select(models.Todo).where(models.Todo.id == todo_id))
     todo = result.scalars().first()
     if not todo:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Todo not found')
@@ -54,15 +55,15 @@ def update_todo(todo_id: int, edited_todo: TodoUpdate, current_user: CurrentUser
     updated_todo = edited_todo.model_dump(exclude_unset=True)
     for key, value in updated_todo.items():
         setattr(todo, key, value)
-    db.commit()
-    db.refresh(todo)
+    await db.commit()
+    await db.refresh(todo, attribute_names=['author'])
     return todo
 
 
 @router.delete('/{todo_id}', status_code=status.HTTP_204_NO_CONTENT)
-def delete_todo(todo_id: int, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
+async def delete_todo(todo_id: int, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
 
-    result = db.execute(select(models.Todo).where(models.Todo.id == todo_id))
+    result = await db.execute(select(models.Todo).where(models.Todo.id == todo_id))
     todo = result.scalars().first()
     if not todo:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Todo not found')

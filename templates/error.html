@@ -1,0 +1,14 @@
+{% extends "layout.html" %} {% block content %}
+<div class="error">
+  <div class="error-title">
+    <img
+      src="{{ url_for('static', path='icons/icons8-error-64.png') }}"
+      alt=""
+    />
+    <h2>
+      <a href="#">Oops... {{ status_code }} Error!</a>
+    </h2>
+  </div>
+  <p class="error-message">{{ message }}</p>
+</div>
+{% endblock content %}

@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import models
 from config import settings
@@ -58,7 +58,7 @@ def verify_access_token(token: str) -> str | None:
         return payload.get('sub')
 
 
-def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotated[Session, Depends(get_db)]) -> models.User:
+async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotated[AsyncSession, Depends(get_db)]) -> models.User:
 
         payload_sub = verify_access_token(token)
         if payload_sub is None:
@@ -69,7 +69,7 @@ def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotate
         except (TypeError, ValueError):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expire token', headers= {'WWW-Authenticate': 'Bearer'})
 
-        result = db.execute(select(models.User).where(models.User.id == user_id))
+        result = await db.execute(select(models.User).where(models.User.id == user_id))
         user = result.scalars().first()
         if not user:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail='User not found',headers={'WWW-Authenticate': 'Bearer'})

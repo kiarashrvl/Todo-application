@@ -4,7 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 import models
 from auth import CurrentUser, create_access_token, hash_password, verify_password
@@ -16,14 +17,14 @@ router = APIRouter()
 
 
 @router.post('', status_code=status.HTTP_201_CREATED, response_model=UserPrivate)
-def create_user(user: UserCreate, db: Annotated[Session, Depends(get_db)]):
+async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_db)]):
     
-    result = db.execute(select(models.User).where(func.lower(models.User.email) == user.email.lower()))
+    result = await db.execute(select(models.User).where(func.lower(models.User.email) == user.email.lower()))
     existing_email = result.scalars().first()
     if existing_email:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist')
 
-    result = db.execute(select(models.User).where(func.lower(models.User.username) == user.username.lower()))
+    result = await db.execute(select(models.User).where(func.lower(models.User.username) == user.username.lower()))
     existing_user = result.scalars().first()
     if existing_user:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist.')
@@ -36,16 +37,16 @@ def create_user(user: UserCreate, db: Annotated[Session, Depends(get_db)]):
         role = user.role
     )
     db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    await db.commit()
+    await db.refresh(new_user)
 
     return new_user
 
 
 @router.post('/token', response_model=Token)
-def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: Annotated[Session, Depends(get_db)]):
+async def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: Annotated[AsyncSession, Depends(get_db)]):
 
-    result = db.execute(select(models.User).where(func.lower(models.User.email) == form_data.username.lower()))
+    result = await db.execute(select(models.User).where(func.lower(models.User.email) == form_data.username.lower()))
     user = result.scalars().first()
     if not user or not verify_password(form_data.password, user.hashed_password): 
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Incorrect email or password!', headers={'WWW-Authenticate': 'Bearer'})
@@ -56,14 +57,15 @@ def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm, Depen
 
 
 @router.get('/me', response_model=UserPrivate)
-def get_current_user(current_user: CurrentUser):
+async def get_current_user(current_user: CurrentUser):
 
     return current_user
 
-@router.get('/{user_id}', response_model=UserPublic)
-def get_user(user_id : int, db: Annotated[Session, Depends(get_db)]):
 
-    result = db.execute(select(models.User).where(models.User.id == user_id))
+@router.get('/{user_id}', response_model=UserPublic)
+async def get_user(user_id : int, db: Annotated[AsyncSession, Depends(get_db)]):
+
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if user: 
         return user
@@ -72,24 +74,24 @@ def get_user(user_id : int, db: Annotated[Session, Depends(get_db)]):
 
     
 @router.patch('/{user_id}', response_model=UserPrivate)
-def user_update_partial(user_id: int, edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
+async def user_update_partial(user_id: int, edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
 
     if current_user.id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to update this user')
 
-    result = db.execute(select(models.User).where(models.User.id == user_id))
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user: 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
 
     if edited_user.username is not None and user.username.lower() != edited_user.username.lower():
-        result = db.execute(select(models.User).where(func.lower(models.User.username) == edited_user.username.lower()))
+        result = await db.execute(select(models.User).where(func.lower(models.User.username) == edited_user.username.lower()))
         existing_username = result.scalars().first()
         if existing_username:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist')
 
     if edited_user.email is not None and user.email.lower() != edited_user.email.lower():
-        result = db.execute(select(models.User).where(func.lower(models.User.email) == edited_user.email.lower()))
+        result = await db.execute(select(models.User).where(func.lower(models.User.email) == edited_user.email.lower()))
         existing_email = result.scalars().first()
         if existing_email:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Email already exist')
@@ -103,34 +105,34 @@ def user_update_partial(user_id: int, edited_user: UserUpdate, current_user: Cur
     if edited_user.role is not None:
         user.role = edited_user.role.lower()
 
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
     return user
 
 
 @router.delete('/{user_id}', status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
+async def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     
     if current_user.id != user_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to update this user')
     
-    result = db.execute(select(models.User).where(models.User.id == user_id))
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
 
-    db.delete(user)
-    db.commit()
+    await db.delete(user)
+    await db.commit()
 
 
 @router.get('/{user_id}/todos', response_model=list[TodoResponse])
-def get_user_todos(user_id: int, db: Annotated[Session, Depends(get_db)]):
+async def get_user_todos(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
 
-    result = db.execute(select(models.User).where(models.User.id == user_id))
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user: 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
 
-    result = db.execute(select(models.Todo).where(models.Todo.user_id == user.id).order_by(models.Todo.date_deployed.desc()))
+    result = await db.execute(select(models.Todo).options(selectinload(models.Todo.author)).where(models.Todo.user_id == user.id).order_by(models.Todo.date_deployed.desc()))
     todos = result.scalars().all()
     return todos

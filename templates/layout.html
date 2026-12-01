@@ -3,15 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="stylesheet" href="/static/css/style.css" />
-    <title>Todo App</title>
+    <link
+      rel="stylesheet"
+      type="text/css"
+      href="{{ url_for('static', path='css/style.css') }}"
+    />
+    {% if title %}
+    <title>Todo - {{ title }}</title>
+    {% else %}
+    <title>Todo</title>
+    {% endif %}
   </head>
   <body>
     <header class="site--header">
-      <img src="/static/icons/Logo.png" alt="" />
+      <img src="{{ url_for('static', path='icons/Logo.png') }}" alt="Todo app logo" />
     </header>
     <main>
       <div class="content">{% block content %} {% endblock %}</div>
     </main>
+    {% block scripts %} {% endblock scripts %}
   </body>
 </html>

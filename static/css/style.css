@@ -61,7 +61,7 @@ main {
 .login h1 {
   font-size: 36px;
   margin-bottom: 1rem;
-  background: linear-gradient(var(--blue), var(--purple-dark));
+  background: linear-gradient(90deg, var(--blue), var(--blue-dark));
   background-clip: text;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -145,4 +145,31 @@ main {
 
 .register-link p a:hover {
   text-decoration: underline;
+}
+
+.error {
+  width: 70%;
+  border: 1px solid var(--gray-700);
+  border-radius: 1rem;
+  background-color: var(--gray-500);
+  color: var(--gray-100);
+  padding: 2rem 2.5rem;
+}
+
+.error-title {
+  display: flex;
+  align-items: center;
+}
+
+.error-title a {
+  text-decoration: none;
+  color: var(--danger);
+  margin-left: 1rem;
+  font-size: 28px;
+}
+
+.error-message {
+  color: var(--gray-100);
+  font-size: 22px;
+  margin-left: 5rem;
 }
