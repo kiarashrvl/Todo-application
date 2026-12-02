@@ -10,10 +10,11 @@
         placeholder="Username"
         required
       />
-      <img
-        src="{{ url_for('static', path='icons/icons8-user-30.png') }}"
-        alt=""
-      />
+      <img src="{{ url_for('static', path='icons/user-30.png') }}" alt="" />
+    </div>
+
+    <div class="wrong-input hidden">
+      <p class="input-error-message"></p>
     </div>
 
     <div class="input-box">
@@ -24,10 +25,7 @@
         placeholder="Email"
         required
       />
-      <img
-        src="{{ url_for('static', path='icons/icons8-email-30.png') }}"
-        alt=""
-      />
+      <img src="{{ url_for('static', path='icons/email-30.png') }}" alt="" />
     </div>
 
     <div class="input-box">
@@ -38,10 +36,7 @@
         placeholder="Password"
         required
       />
-      <img
-        src="{{ url_for('static', path='icons/icons8-lock-30.png') }}"
-        alt=""
-      />
+      <img src="{{ url_for('static', path='icons/lock-30.png') }}" alt="" />
     </div>
 
     <div class="input-box">
@@ -52,10 +47,11 @@
         placeholder="Confirm password"
         required
       />
-      <img
-        src="{{ url_for('static', path='icons/icons8-lock-30.png') }}"
-        alt=""
-      />
+      <img src="{{ url_for('static', path='icons/lock-30.png') }}" alt="" />
+    </div>
+
+    <div class="wrong-input wrong-password hidden">
+      <p>password doesn't match</p>
     </div>
 
     <button type="submit" class="btn">Register</button>
@@ -72,15 +68,28 @@
   const registerForm = document.getElementById("registerForm");
   const passwordInput = document.getElementById("password");
   const confirmPasswordInput = document.getElementById("confirmPassword");
+  const passwordErrorMessage = document.querySelector(".wrong-password");
+  const errorBox = document.querySelector(".wrong-input");
+  const errorMessage = document.querySelector(".input-error-message");
 
-  confirmPasswordInput.addEventListener("input", () => {
-    if (passwordInput.value !== confirmPasswordInput.value) {
-      return "confirm password is wrong";
-    } else return;
-  });
+  const passwordCheck = function () {
+    if (
+      passwordInput.value !== "" &&
+      confirmPasswordInput.value !== "" &&
+      passwordInput.value !== confirmPasswordInput.value
+    ) {
+      passwordErrorMessage.classList.remove("hidden");
+    } else {
+      passwordErrorMessage.classList.add("hidden");
+    }
+  };
 
-  registerForm.addEventListener("submit", async function (e) {
+  confirmPasswordInput.addEventListener("input", passwordCheck);
+
+  registerForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+
+    passwordCheck();
 
     const formData = new FormData(registerForm);
     const userData = {
@@ -91,17 +100,21 @@
     };
 
     try {
-      const response = fetch("/api/users", {
+      const response = await fetch("/api/users", {
         method: "Post",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(userData),
       });
 
       if (response.ok) {
-        console.log("new user created");
+        window.location.assign("/login");
+      } else {
+        const error = await response.json();
+        errorMessage.innerHTML = error.detail;
+        errorBox.classList.remove("hidden");
       }
     } catch (err) {
-      console.error(err);
+      console.log("err");
     }
   });
 </script>

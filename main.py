@@ -27,11 +27,13 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 templates = Jinja2Templates(directory='templates')
 
-
-
 app.include_router(router=users.router, prefix='/api/users', tags=['users'])
 app.include_router(router=todos.router, prefix='/api/todos', tags=['todos'])
 
+
+@app.get('/', include_in_schema=False)
+async def home_page(request: Request):
+    return templates.TemplateResponse(request, 'home.html', {'title': 'Home'})
 
 @app.get('/login', include_in_schema=False)
 async def login_page(request: Request):

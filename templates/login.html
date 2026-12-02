@@ -10,10 +10,11 @@
         name="username"
         required
       />
-      <img
-        src="{{ url_for('static', path='icons/icons8-email-30.png') }}"
-        alt=""
-      />
+      <img src="{{ url_for('static', path='icons/email-30.png') }}" alt="" />
+    </div>
+
+    <div class="wrong-input hidden">
+      <p class="input-error-message"></p>
     </div>
 
     <div class="input-box">
@@ -24,10 +25,7 @@
         name="password"
         required
       />
-      <img
-        src="{{ url_for('static', path='icons/icons8-lock-30.png') }}"
-        alt=""
-      />
+      <img src="{{ url_for('static', path='icons/lock-30.png') }}" alt="" />
     </div>
 
     <div class="remember-forgot">
@@ -48,8 +46,14 @@
 {% endblock content%} {% block scripts %}
 <script>
   const loginForm = document.getElementById("loginForm");
+  const errorBox = document.querySelector(".wrong-input");
+  const errorMessage = document.querySelector(".input-error-message");
 
-  loginForm.addEventListener("submit", async function (e) {
+  loginForm.addEventListener("input", () => {
+    errorBox.classList.add("hidden");
+  });
+
+  loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const formData = new FormData(loginForm);
@@ -60,17 +64,21 @@
         body: formData,
       });
 
+      console.log(response);
       if (response.ok) {
         const data = await response.json();
 
         localStorage.setItem("access_token", data.access_token);
-        console.log("u loged in");
+        window.location.assign("/home");
       } else {
         const error = await response.json();
-        throw new Error(error);
+        errorMessage.innerHTML = error.detail;
+        errorBox.classList.remove("hidden");
       }
     } catch (err) {
-      console.log(err);
+      console.log(
+        "future modal : Network error. Please check your connection and try again.",
+      );
     }
   });
 </script>
