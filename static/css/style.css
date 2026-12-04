@@ -47,8 +47,8 @@ main {
   transform: translateY(-1.5rem);
 }
 
-.login {
-  width: 25rem;
+.content-section {
+  width: fit-content;
   border: 1px solid var(--gray-700);
   border-radius: 1rem;
   background-color: var(--gray-500);
@@ -58,7 +58,11 @@ main {
   margin-top: 1rem;
 }
 
-.login h1 {
+.login-register {
+  width: 20rem;
+}
+
+.login-register h1 {
   font-size: 36px;
   margin-bottom: 1rem;
   background: linear-gradient(90deg, var(--blue), var(--blue-dark));
@@ -67,7 +71,7 @@ main {
   -webkit-text-fill-color: transparent;
 }
 
-.login .input-box {
+.login-register .input-box {
   width: 100%;
   height: 3rem;
   align-items: center;
@@ -107,7 +111,7 @@ main {
   color: var(--danger);
 }
 
-.login .remember-forgot {
+.login-register .remember-forgot {
   display: flex;
   justify-content: space-between;
   font-size: 14px;
@@ -127,7 +131,7 @@ main {
   text-decoration: underline;
 }
 
-.login .btn {
+.login-register .btn {
   width: 100%;
   height: 2.5rem;
   background-color: var(--gray-100);
@@ -141,7 +145,7 @@ main {
   font-weight: 600;
 }
 
-.login .register-link {
+.login-register .register-link {
   font-size: 14px;
   text-align: center;
   margin-top: 1rem;
@@ -155,17 +159,6 @@ main {
 
 .register-link p a:hover {
   text-decoration: underline;
-}
-
-.error {
-  width: 70%;
-  border: 1px solid var(--gray-700);
-  border-radius: 1rem;
-  background-color: var(--gray-500);
-  color: var(--gray-100);
-  padding: 2rem 2.5rem;
-  margin: auto;
-  margin-top: 1rem;
 }
 
 .error-title {
@@ -195,6 +188,7 @@ main {
   display: flex;
   overflow: hidden;
   margin: auto;
+  min-width: 25rem;
 }
 
 .navbar a {
@@ -207,4 +201,97 @@ main {
 
 .navbar a:hover {
   background-color: var(--gray-600);
+}
+
+.todos-section {
+  width: 80%;
+  height: fit-content;
+  margin: auto;
+  margin-top: 1rem;
+  min-width: 30rem;
+}
+
+.todos-header {
+  display: flex;
+  justify-content: space-between;
+  margin-inline: 1.5rem;
+  color: var(--gray-200);
+}
+
+.todos-header p {
+  display: inline-block;
+}
+
+.todo-section {
+  border: 1px solid var(--gray-700);
+  border-radius: 1rem;
+  margin-top: 1rem;
+  background-color: var(--gray-500);
+  color: var(--gray-100);
+  display: flex;
+}
+
+.todo-completed {
+  width: 5rem;
+  display: flex;
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+.todo-detail {
+  width: calc(100% - 10rem);
+}
+
+.todo-delete-edit {
+  margin-block: 0.5rem;
+  width: 5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.todo-detail h3 {
+  margin-top: 0.8rem;
+  font-size: 20px;
+}
+
+.todo-detail p {
+  margin-block: 0.5rem 0.8rem;
+  font-size: 16px;
+}
+
+.todo-completed input[type="checkbox" i] {
+  appearance: none;
+  height: 2rem;
+  width: 2rem;
+  border-radius: 50%;
+  border: 2px solid var(--purple-dark);
+  cursor: pointer;
+  display: grid;
+  place-content: center;
+}
+
+.todo-completed input[type="checkbox" i]::before {
+  content: "";
+  background-color: inherit;
+  height: 2rem;
+  width: 2rem;
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--purple-dark);
+  background-image: var(--done-icon);
+  background-repeat: no-repeat;
+  background-size: 70%;
+  background-position: center;
+  rotate: -360deg;
+  scale: 0;
+  opacity: 0;
+  transition: 200ms ease;
+}
+
+.todo-completed input[type="checkbox" i]:checked::before {
+  rotate: 0deg;
+  scale: 1;
+  opacity: 1;
 }

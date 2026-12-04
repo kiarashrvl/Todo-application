@@ -1,48 +1,51 @@
 {% extends "layout.html" %} {% block content %}
-<div class="login">
-  <form id="loginForm">
-    <h1>Login</h1>
-    <div class="input-box">
-      <input
-        type="email"
-        placeholder="Email"
-        id="email"
-        name="username"
-        required
-      />
-      <img src="{{ url_for('static', path='icons/email-30.png') }}" alt="" />
-    </div>
+<div class="content-section">
+  <div class="login-register">
+    <form id="loginForm">
+      <h1>Login</h1>
+      <div class="input-box">
+        <input
+          type="email"
+          placeholder="Email"
+          id="email"
+          name="username"
+          required
+        />
+        <img src="{{ url_for('static', path='icons/email-30.png') }}" alt="" />
+      </div>
 
-    <div class="wrong-input hidden">
-      <p class="input-error-message"></p>
-    </div>
+      <div class="wrong-input hidden">
+        <p class="input-error-message"></p>
+      </div>
 
-    <div class="input-box">
-      <input
-        type="password"
-        placeholder="Password"
-        id="password"
-        name="password"
-        required
-      />
-      <img src="{{ url_for('static', path='icons/lock-30.png') }}" alt="" />
-    </div>
+      <div class="input-box">
+        <input
+          type="password"
+          placeholder="Password"
+          id="password"
+          name="password"
+          required
+        />
+        <img src="{{ url_for('static', path='icons/lock-30.png') }}" alt="" />
+      </div>
 
-    <div class="remember-forgot">
-      <label for=""><input type="checkbox" /> Remember me</label>
-      <a href="#">Forgot password?</a>
-    </div>
+      <div class="remember-forgot">
+        <label for=""><input type="checkbox" /> Remember me</label>
+        <a href="#">Forgot password?</a>
+      </div>
 
-    <button type="submit" class="btn">Login</button>
+      <button type="submit" class="btn">Login</button>
 
-    <div class="register-link">
-      <p>
-        Don't have an account?
-        <a href="{{ url_for('register_page') }}">Register</a>
-      </p>
-    </div>
-  </form>
+      <div class="register-link">
+        <p>
+          Don't have an account?
+          <a href="{{ url_for('register_page') }}">Register</a>
+        </p>
+      </div>
+    </form>
+  </div>
 </div>
+
 {% endblock content%} {% block scripts %}
 <script>
   const loginForm = document.getElementById("loginForm");

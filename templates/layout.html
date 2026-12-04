@@ -29,7 +29,7 @@
               src="{{ url_for('static', path='/icons/menu-32.png')}}"
               alt="Menu"
           /></a>
-          <a href="{{ url_for('home_page') }}"
+          <a href="#"
             ><img
               src="{{ url_for('static', path='/icons/home-32.png')}}"
               alt="Home"
@@ -45,7 +45,7 @@
               alt="Login"
           /></a>
         </nav>
-        {% block content %} {% endblock %}
+        {% block content %} {% endblock content %}
       </div>
     </main>
     {% block scripts %} {% endblock scripts %}
