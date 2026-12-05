@@ -12,6 +12,7 @@
   --blue-dark: #1e6f9f;
   --danger: #e25858;
   --success: ##00ff00;
+  --back: #00000044;
 }
 
 * {
@@ -68,13 +69,16 @@ main {
   -webkit-text-fill-color: transparent;
 }
 
-.login-register .input-box {
-  width: 100%;
-  height: 3rem;
+.input-box {
   align-items: center;
   display: flex;
-  margin-bottom: 0.8rem;
+}
+
+.login-register .input-box {
   position: relative;
+  width: 100%;
+  height: 3rem;
+  margin-bottom: 0.8rem;
 }
 
 .input-box input {
@@ -200,6 +204,21 @@ main {
   background-color: var(--gray-600);
 }
 
+.navbar button {
+  background-color: inherit;
+  height: 100%;
+  width: 25%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: none;
+}
+
+.navbar button:hover {
+  background-color: var(--gray-600);
+  cursor: pointer;
+}
+
 .todos-section {
   width: 80%;
   height: fit-content;
@@ -295,6 +314,115 @@ main {
 
 .todo-update-status {
   font-size: 12px;
+}
+
+.modal-section {
+  position: fixed;
+  height: 100vh;
+  width: 100vw;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--back);
+  backdrop-filter: blur(0.3rem);
+  z-index: 0;
+}
+
+.content--modal {
+  width: 35rem;
+  height: fit-content;
+  border-radius: 1rem;
+  z-index: 99;
+  background-color: var(--gray-500);
+  box-shadow: 0 0 8px var(--gray-700);
+  padding: 1rem 1.5rem;
+  color: var(--gray-100);
+  font-size: 22px;
+  position: relative;
+  overflow: hidden;
+}
+
+.content--modal h2 {
+  margin-bottom: 1.5rem;
+  color: var(--purple);
+}
+
+.content--modal input {
+  width: 100%;
+  border-radius: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  margin-top: 0.5rem;
+  border: none;
+  line-height: 1.5rem;
+}
+
+.content--modal textarea {
+  width: 100%;
+  height: 6rem;
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: none;
+  border-radius: 0.5rem;
+  background-color: var(--gray-100);
+  font: inherit;
+  font-size: 16px;
+  resize: none;
+}
+
+.content--modal select {
+  height: 2rem;
+  border-radius: 0.5rem;
+  padding-inline: 0.5rem;
+  background-color: var(--gray-100);
+}
+
+.content--modal input:focus {
+  border: none;
+  outline: none;
+}
+
+.content--modal textarea:focus {
+  border: none;
+  outline: none;
+}
+
+.content--modal select:focus {
+  border: none;
+  outline: none;
+}
+
+.content--modal select:hover {
+  cursor: pointer;
+}
+
+.content--modal-btn {
+  float: right;
+  margin-top: 1rem;
+}
+
+.content--modal-btn button {
+  display: flex;
+  color: var(--gray-100);
+  font-size: 18px;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.content--modal button {
+  background-color: inherit;
+  border: none;
+}
+
+.content--modal button:hover {
+  cursor: pointer;
+}
+
+.cancel-btn--modal {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
 }
 
 .hidden {

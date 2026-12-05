@@ -26,44 +26,46 @@
         <nav class="navbar loggedOut--nav">
           <a href="#"
             ><img
-              src="{{ url_for('static', path='/icons/menu-32.png')}}"
+              src="{{ url_for('static', path='/icons/menu-32.png') }}"
               alt="Menu"
           /></a>
           <a href="#"
             ><img
-              src="{{ url_for('static', path='/icons/home-32.png')}}"
+              src="{{ url_for('static', path='/icons/home-32.png') }}"
               alt="Home"
           /></a>
           <a href="{{ url_for('register_page') }}"
             ><img
-              src="{{ url_for('static', path='/icons/register-32.png')}}"
+              src="{{ url_for('static', path='/icons/register-32.png') }}"
               alt="Register"
           /></a>
           <a href="{{ url_for('login_page') }}"
             ><img
-              src="{{ url_for('static', path='/icons/login-32.png')}}"
+              src="{{ url_for('static', path='/icons/login-32.png') }}"
               alt="Login"
           /></a>
         </nav>
         <nav class="navbar loggedIn--nav hidden">
-          <a href="{{ url_for('user_todos') }}" id="logOut"
-            ><img
-              src="{{ url_for('static', path='/icons/log-out-32.png')}}"
+          <button type="button" id="logOut" aria-label="Log out">
+            <img
+              src="{{ url_for('static', path='/icons/log-out-32.png') }}"
               alt="Log out"
-          /></a>
+            />
+          </button>
           <a href="{{ url_for('user_todos') }}"
             ><img
-              src="{{ url_for('static', path='/icons/home-32.png')}}"
+              src="{{ url_for('static', path='/icons/home-32.png') }}"
               alt="Home"
           /></a>
-          <a href="#"
-            ><img
-              src="{{ url_for('static', path='/icons/add-32.png')}}"
+          <button type="button" id="openCreateTodoModal" aria-label="New todo">
+            <img
+              src="{{ url_for('static', path='/icons/add-32.png') }}"
               alt="New todo"
-          /></a>
+            />
+          </button>
           <a href="#"
             ><img
-              src="{{ url_for('static', path='/icons/profile-32.png')}}"
+              src="{{ url_for('static', path='/icons/profile-32.png') }}"
               alt="Profile"
           /></a>
         </nav>
@@ -71,11 +73,68 @@
       </div>
     </main>
     {% block scripts %} {% endblock scripts %}
-    <!-- check current user -->
+    <footer></footer>
+    <div class="modal-section create-todo--modal">
+      <div class="content--modal">
+        <h2>New todo</h2>
+        <form id="createTodoForm">
+          <div>
+            <label for="createTodoTitle">title :</label>
+            <br />
+            <input
+              type="text"
+              name="title"
+              id="createTodoTitle"
+              required
+              minlength="3"
+              maxlength="50"
+            />
+          </div>
+          <br />
+          <div>
+            <label for="createTodoDescription">description :</label>
+            <br />
+            <textarea
+              name="description"
+              id="createTodoDescription"
+              rows="4"
+              required
+              minlength="1"
+              maxlength="200"
+            ></textarea>
+          </div>
+          <br />
+          <div>
+            <label for="createTodoPriority">priority:</label>
+            <select name="priority" id="createTodoPriority" required>
+              <option value="1">1 -- very high</option>
+              <option value="2">2 -- high</option>
+              <option value="3" selected>3 -- normal</option>
+              <option value="4">4 -- low</option>
+              <option value="5">5 -- very low</option>
+            </select>
+          </div>
+          <div class="content--modal-btn">
+            <button type="submit" aria-label="create">
+              <img
+                src="{{ url_for('static', path='/icons/create-32.png') }}"
+                alt="create"
+              />
+              <p>Add to todos</p>
+            </button>
+          </div>
+        </form>
+        <button type="button" aria-label="cancel" class="cancel-btn--modal">
+          <img
+            src="{{ url_for('static', path='/icons/cancel-32.png') }}"
+            alt="cancel"
+          />
+        </button>
+      </div>
+    </div>
+    <!-- Check Authentication -->
     <script type="module">
-      import { getCurrentUser } from "/static/js/auth.js";
-
-      const logOutBtn = document.getElementById("logOut");
+      import { getCurrentUser, logOut } from "/static/js/auth.js";
 
       async function UpdateUI() {
         const user = await getCurrentUser();
@@ -93,13 +152,7 @@
       }
 
       UpdateUI();
-
-      const logOut = function () {
-        localStorage.removeItem("access_token");
-        UpdateUI();
-      };
-
-      logOutBtn.addEventListener("click", logOut);
+      document.getElementById("logOut").addEventListener("click", logOut);
     </script>
   </body>
 </html>

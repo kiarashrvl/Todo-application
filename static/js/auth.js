@@ -34,3 +34,9 @@ export async function getCurrentUser() {
 
   return fetchPromise;
 }
+
+export function logOut() {
+  localStorage.removeItem("access_token");
+  currentUser = null;
+  window.location.replace("/");
+}
