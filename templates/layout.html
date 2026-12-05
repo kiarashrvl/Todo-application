@@ -23,7 +23,7 @@
     </header>
     <main>
       <div class="content">
-        <nav class="navbar">
+        <nav class="navbar loggedOut--nav">
           <a href="#"
             ><img
               src="{{ url_for('static', path='/icons/menu-32.png')}}"
@@ -45,9 +45,61 @@
               alt="Login"
           /></a>
         </nav>
+        <nav class="navbar loggedIn--nav hidden">
+          <a href="{{ url_for('user_todos') }}" id="logOut"
+            ><img
+              src="{{ url_for('static', path='/icons/log-out-32.png')}}"
+              alt="Log out"
+          /></a>
+          <a href="{{ url_for('user_todos') }}"
+            ><img
+              src="{{ url_for('static', path='/icons/home-32.png')}}"
+              alt="Home"
+          /></a>
+          <a href="#"
+            ><img
+              src="{{ url_for('static', path='/icons/add-32.png')}}"
+              alt="New todo"
+          /></a>
+          <a href="#"
+            ><img
+              src="{{ url_for('static', path='/icons/profile-32.png')}}"
+              alt="Profile"
+          /></a>
+        </nav>
         {% block content %} {% endblock content %}
       </div>
     </main>
     {% block scripts %} {% endblock scripts %}
+    <!-- check current user -->
+    <script type="module">
+      import { getCurrentUser } from "/static/js/auth.js";
+
+      const logOutBtn = document.getElementById("logOut");
+
+      async function UpdateUI() {
+        const user = await getCurrentUser();
+        console.log(user);
+        const loggedInNav = document.querySelector(".loggedIn--nav");
+        const loggedOutNav = document.querySelector(".loggedOut--nav");
+
+        if (user) {
+          loggedOutNav.classList.add("hidden");
+          loggedInNav.classList.remove("hidden");
+        } else {
+          loggedInNav.classList.add("hidden");
+          loggedOutNav.classList.remove("hidden");
+        }
+      }
+
+      UpdateUI();
+
+      const logOut = function () {
+        localStorage.removeItem("access_token");
+        UpdateUI();
+      };
+
+      logOutBtn.addEventListener("click", logOut);
+    </script>
   </body>
 </html>

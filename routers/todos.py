@@ -13,6 +13,17 @@ from schema import TodoCreate, TodoResponse, TodoUpdate
 router = APIRouter()
 
 
+@router.get('', response_model=list[TodoResponse])
+async def list_todos(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+    result = await db.execute(
+        select(models.Todo)
+        .options(selectinload(models.Todo.author))
+        .where(models.Todo.user_id == current_user.id)
+        .order_by(models.Todo.date_deployed.desc())
+    )
+    return result.scalars().all()
+
+
 @router.post('', status_code=status.HTTP_201_CREATED)
 async def create_todo(todo: TodoCreate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
 

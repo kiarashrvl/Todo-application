@@ -11,6 +11,7 @@
   --blue: #4ea8de;
   --blue-dark: #1e6f9f;
   --danger: #e25858;
+  --success: ##00ff00;
 }
 
 * {
@@ -23,10 +24,6 @@
 
 html {
   box-sizing: border-box;
-}
-
-.hidden {
-  display: none;
 }
 
 .site--header {
@@ -294,4 +291,12 @@ main {
   rotate: 0deg;
   scale: 1;
   opacity: 1;
+}
+
+.todo-update-status {
+  font-size: 12px;
+}
+
+.hidden {
+  display: none;
 }

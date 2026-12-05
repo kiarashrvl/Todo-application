@@ -1,0 +1,134 @@
+{% extends "layout.html" %} {% block content %}
+<div
+  class="todos-section"
+  style="--done-icon: url('{{ request.url_for('static', path='/icons/done-32.png') }}')"
+>
+  <div class="todos-header">
+    <p>todos</p>
+    <p>sort by</p>
+  </div>
+  <div id="todo-list"></div>
+</div>
+<template id="todo-template">
+  <div class="todo-section">
+    <div class="todo-completed">
+      <input
+        class="todo-checkbox"
+        type="checkbox"
+        aria-label="Mark todo section as complete"
+      />
+    </div>
+
+    <div class="todo-detail">
+      <h3></h3>
+      <p></p>
+    </div>
+
+    <div class="todo-delete-edit">
+      <a href="#">
+        <img
+          src="{{ url_for('static', path='icons/edit-32.png') }}"
+          alt="edit"
+        />
+      </a>
+      <a href="#">
+        <img
+          src="{{ url_for('static', path='icons/remove-32.png') }}"
+          alt="delete"
+        />
+      </a>
+    </div>
+  </div>
+</template>
+{% endblock content %} {% block scripts %}
+<script>
+  const todoList = document.getElementById("todo-list");
+  const todoTemplate = document.getElementById("todo-template");
+
+  function renderTodo(todo) {
+    const todoElement = todoTemplate.content.cloneNode(true);
+    const checkbox = todoElement.querySelector(".todo-checkbox");
+
+    checkbox.dataset.todoId = todo.id;
+    checkbox.checked = todo.completed;
+    todoElement.querySelector("h3").textContent = todo.title;
+    todoElement.querySelector(".todo-detail p").textContent = todo.description;
+    todoList.append(todoElement);
+  }
+
+  async function loadTodos() {
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      window.location.replace("/login");
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/todos", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.status === 401) {
+        localStorage.removeItem("access_token");
+        window.location.replace("/login");
+        return;
+      }
+      if (!response.ok) {
+        throw new Error("Could not load your todos.");
+      }
+
+      const todos = await response.json();
+      if (todos.length === 0) {
+        return;
+      }
+
+      todos.forEach(renderTodo);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  todoList.addEventListener("change", async (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const checkbox = target.closest(".todo-checkbox");
+    if (!(checkbox instanceof HTMLInputElement)) return;
+
+    const completed = checkbox.checked;
+    const token = localStorage.getItem("access_token");
+
+    if (!token) {
+      checkbox.checked = !completed;
+      window.location.replace("/login");
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/todos/${checkbox.dataset.todoId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ completed }),
+      });
+
+      if (response.status === 401) {
+        localStorage.removeItem("access_token");
+        window.location.replace("/login");
+        return;
+      }
+      if (!response.ok) {
+        const error = await response.json();
+        console.error(error);
+      }
+    } catch (error) {
+      checkbox.checked = !completed;
+      console.error(error);
+    }
+  });
+
+  loadTodos();
+</script>
+{% endblock scripts %}

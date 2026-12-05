@@ -67,15 +67,13 @@
         body: formData,
       });
 
-      console.log(response);
       if (response.ok) {
         const data = await response.json();
-
         localStorage.setItem("access_token", data.access_token);
-        window.location.assign("/home");
+        window.location.replace("/todos");
       } else {
         const error = await response.json();
-        errorMessage.innerHTML = error.detail;
+        errorMessage.textContent = error.detail;
         errorBox.classList.remove("hidden");
       }
     } catch (err) {
