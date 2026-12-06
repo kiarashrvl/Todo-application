@@ -9,6 +9,7 @@
   </div>
   <div id="todo-list"></div>
 </div>
+
 <template id="todo-template">
   <div class="todo-section">
     <div class="todo-completed">
@@ -25,40 +26,114 @@
     </div>
 
     <div class="todo-delete-edit">
-      <a href="#">
+      <button type="button" class="edit-todo-btn">
         <img
           src="{{ url_for('static', path='icons/edit-32.png') }}"
           alt="edit"
         />
-      </a>
-      <a href="#">
+      </button>
+      <button>
         <img
           src="{{ url_for('static', path='icons/remove-32.png') }}"
           alt="delete"
         />
-      </a>
+      </button>
     </div>
   </div>
 </template>
-{% endblock content %} {% block scripts %}
+{% endblock content %}
+<!-- edit todo modal -->
+{% block editTodo %}
+<div class="content--modal edit-todo--modal hidden">
+  <h2>Edit todo</h2>
+  <form id="editTodoForm">
+    <div>
+      <label for="editTodoTitle">title :</label>
+      <br />
+      <input
+        type="text"
+        name="title"
+        id="editTodoTitle"
+        required
+        minlength="3"
+        maxlength="50"
+      />
+    </div>
+    <br />
+    <div>
+      <label for="editTodoDescription">description :</label>
+      <br />
+      <textarea
+        name="description"
+        id="editTodoDescription"
+        rows="4"
+        required
+        minlength="1"
+        maxlength="200"
+      ></textarea>
+    </div>
+    <br />
+    <div>
+      <label for="editTodoPriority">priority:</label>
+      <select name="priority" id="editTodoPriority" required>
+        <option value="1">1 -- very high</option>
+        <option value="2">2 -- high</option>
+        <option value="3" selected>3 -- normal</option>
+        <option value="4">4 -- low</option>
+        <option value="5">5 -- very low</option>
+      </select>
+    </div>
+    <div class="content--modal-btn">
+      <button type="submit" aria-label="update">
+        <img
+          src="{{ url_for('static', path='/icons/edit-pencil-32.png') }}"
+          alt="create"
+        />
+        <p>Update todo</p>
+      </button>
+    </div>
+  </form>
+  <button type="button" aria-label="cancel" class="cancel-btn--modal">
+    <img
+      src="{{ url_for('static', path='/icons/cancel-32.png') }}"
+      alt="cancel"
+    />
+  </button>
+</div>
+{% endblock editTodo %}
+<!-- scripts block -->
+{% block scripts %}
 <script>
   const todoList = document.getElementById("todo-list");
   const todoTemplate = document.getElementById("todo-template");
 
+  //render todo
   function renderTodo(todo) {
     const todoElement = todoTemplate.content.cloneNode(true);
     const checkbox = todoElement.querySelector(".todo-checkbox");
+    const todoSection = todoElement.querySelector(".todo-section");
 
-    checkbox.dataset.todoId = todo.id;
+    todoSection.dataset.todoId = todo.id;
+    checkbox.dataset.priority = todo.priority;
     checkbox.checked = todo.completed;
-    todoElement.querySelector("h3").textContent = todo.title;
+    todoElement.querySelector(".todo-detail h3").textContent = todo.title;
     todoElement.querySelector(".todo-detail p").textContent = todo.description;
     todoList.append(todoElement);
   }
 
+  //get todos from /api/todos
   async function loadTodos() {
     const token = localStorage.getItem("access_token");
+
     if (!token) {
+      sessionStorage.setItem(
+        "todoFlash",
+        JSON.stringify({
+          type: "error",
+          message: "Invalid or expire token",
+          status: 401,
+        }),
+      );
       window.location.replace("/login");
       return;
     }
@@ -68,26 +143,39 @@
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      if (response.status === 401) {
-        localStorage.removeItem("access_token");
-        window.location.replace("/login");
-        return;
-      }
       if (!response.ok) {
-        throw new Error("Could not load your todos.");
+        const { detail } = await response.json();
+
+        if (response.status === 401) {
+          localStorage.removeItem("access_token");
+          sessionStorage.setItem(
+            "todoFlash",
+            JSON.stringify({ type: "error", message: detail, status: 401 }),
+          );
+          window.location.replace("/login");
+          return;
+        }
+
+        showFailedModal(detail, response.status);
+        return;
       }
 
       const todos = await response.json();
       if (todos.length === 0) {
+        // need to work
         return;
       }
 
       todos.forEach(renderTodo);
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      showFailedModal(
+        err instanceof Error ? err.message : String(err),
+        "Network error",
+      );
     }
   }
 
+  // update todo from todo-list
   todoList.addEventListener("change", async (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -95,17 +183,26 @@
     const checkbox = target.closest(".todo-checkbox");
     if (!(checkbox instanceof HTMLInputElement)) return;
 
+    const todoSection = checkbox.closest(".todo-section");
     const completed = checkbox.checked;
     const token = localStorage.getItem("access_token");
 
     if (!token) {
       checkbox.checked = !completed;
+      sessionStorage.setItem(
+        "todoFlash",
+        JSON.stringify({
+          type: "error",
+          message: "Invalid or expire token",
+          status: 401,
+        }),
+      );
       window.location.replace("/login");
       return;
     }
 
     try {
-      const response = await fetch(`/api/todos/${checkbox.dataset.todoId}`, {
+      const response = await fetch(`/api/todos/${todoSection.dataset.todoId}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -114,21 +211,121 @@
         body: JSON.stringify({ completed }),
       });
 
-      if (response.status === 401) {
-        localStorage.removeItem("access_token");
-        window.location.replace("/login");
-        return;
-      }
       if (!response.ok) {
-        const error = await response.json();
-        console.error(error);
+        const { detail } = await response.json();
+
+        if (response.status === 401) {
+          localStorage.removeItem("access_token");
+          sessionStorage.setItem(
+            "todoFlash",
+            JSON.stringify({ type: "error", message: detail, status: 401 }),
+          );
+          window.location.replace("/login");
+          return;
+        }
+
+        showFailedModal(detail, response.status);
+        return;
       }
     } catch (error) {
       checkbox.checked = !completed;
       console.error(error);
     }
   });
-
   loadTodos();
+
+  // open update todo modal
+  let parentEl;
+  let todoId;
+
+  todoList.addEventListener("click", (e) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+
+    const editButton = target.closest(".edit-todo-btn");
+    if (!editButton || !todoList.contains(editButton)) return;
+
+    parentEl = target.closest(".todo-section");
+    todoId = parentEl.dataset.todoId;
+    const currentTitle = parentEl.querySelector(".todo-detail h3").textContent;
+    const currentDescription =
+      parentEl.querySelector(".todo-detail p").textContent;
+    const currentPriority =
+      parentEl.querySelector(".todo-checkbox").dataset.priority;
+
+    document.getElementById("editTodoTitle").value = currentTitle;
+    document.getElementById("editTodoDescription").value = currentDescription;
+    document.getElementById("editTodoPriority").value = currentPriority;
+    modalSection.classList.remove("hidden");
+    editTodoModal.classList.remove("hidden");
+  });
+
+  // update todo from modal
+  const editTodoForm = document.getElementById("editTodoForm");
+  editTodoForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    const editFormData = new FormData(editTodoForm);
+    const token = localStorage.getItem("access_token");
+
+    if (!token) {
+      sessionStorage.setItem(
+        "todoFlash",
+        JSON.stringify({
+          type: "error",
+          message: "Invalid or expire token",
+          status: 401,
+        }),
+      );
+      window.location.replace("/login");
+      return;
+    }
+
+    const editedTodo = {
+      title: editFormData.get("title"),
+      description: editFormData.get("description"),
+      priority: Number(editFormData.get("priority")),
+    };
+
+    try {
+      const response = await fetch(`/api/todos/${todoId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(editedTodo),
+      });
+
+      if (!response.ok) {
+        const { detail } = await response.json();
+
+        if (response.status === 401) {
+          localStorage.removeItem("access_token");
+          sessionStorage.setItem(
+            "todoFlash",
+            JSON.stringify({ type: "error", message: detail, status: 401 }),
+          );
+          window.location.replace("/login");
+          return;
+        }
+
+        showFailedModal(detail, response.status);
+        return;
+      }
+
+      sessionStorage.setItem(
+        "todoFlash",
+        JSON.stringify({
+          type: "success",
+          message: "Todo created successfully.",
+        }),
+      );
+
+      window.location.reload();
+    } catch (error) {
+      window.console.error(error);
+    }
+  });
 </script>
 {% endblock scripts %}

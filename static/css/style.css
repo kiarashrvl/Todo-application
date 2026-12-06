@@ -11,7 +11,8 @@
   --blue: #4ea8de;
   --blue-dark: #1e6f9f;
   --danger: #e25858;
-  --success: ##00ff00;
+  --warning: #f2c94c;
+  --success: #27ae60;
   --back: #00000044;
 }
 
@@ -37,7 +38,8 @@ html {
 }
 
 main {
-  height: calc(100vh - 8rem);
+  min-height: calc(100vh - 8rem);
+  height: fit-content;
   background-color: var(--gray-600);
 }
 
@@ -268,13 +270,19 @@ main {
   gap: 0.5rem;
 }
 
+.todo-delete-edit button {
+  background-color: inherit;
+  border: none;
+  cursor: pointer;
+}
+
 .todo-detail h3 {
   margin-top: 0.8rem;
   font-size: 20px;
 }
 
 .todo-detail p {
-  margin-block: 0.5rem 0.8rem;
+  margin-block: 0.5rem;
   font-size: 16px;
 }
 
@@ -290,23 +298,29 @@ main {
 }
 
 .todo-completed input[type="checkbox" i]::before {
-  content: "";
+  content: attr(data-priority);
+  display: grid;
+  place-items: center;
   background-color: inherit;
   height: 2rem;
   width: 2rem;
   border-radius: 50%;
+  color: var(--gray-100);
+  font-size: 0.9rem;
   box-shadow: 0 0 8px var(--purple-dark);
-  background-image: var(--done-icon);
+  background-image: none;
   background-repeat: no-repeat;
   background-size: 70%;
   background-position: center;
   rotate: -360deg;
-  scale: 0;
-  opacity: 0;
+  scale: 1;
+  opacity: 1;
   transition: 200ms ease;
 }
 
 .todo-completed input[type="checkbox" i]:checked::before {
+  content: "";
+  background-image: var(--done-icon);
   rotate: 0deg;
   scale: 1;
   opacity: 1;
@@ -323,7 +337,6 @@ main {
   top: 0;
   left: 0;
   display: flex;
-  align-items: center;
   justify-content: center;
   background-color: var(--back);
   backdrop-filter: blur(0.3rem);
@@ -333,6 +346,7 @@ main {
 .content--modal {
   width: 35rem;
   height: fit-content;
+  align-self: center;
   border-radius: 1rem;
   z-index: 99;
   background-color: var(--gray-500);
@@ -376,6 +390,7 @@ main {
   border-radius: 0.5rem;
   padding-inline: 0.5rem;
   background-color: var(--gray-100);
+  cursor: pointer;
 }
 
 .content--modal input:focus {
@@ -391,10 +406,6 @@ main {
 .content--modal select:focus {
   border: none;
   outline: none;
-}
-
-.content--modal select:hover {
-  cursor: pointer;
 }
 
 .content--modal-btn {
@@ -423,6 +434,71 @@ main {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
+}
+
+.message-modal--section {
+  width: 100vw;
+  height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.message--modal {
+  width: 30rem;
+  height: fit-content;
+  background: var(--gray-400);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.status-message--modal {
+  width: 100%;
+  height: 1rem;
+}
+
+.fail-status {
+  background-color: var(--danger);
+}
+
+.success-status {
+  background-color: var(--success);
+}
+
+.warning-status {
+  background-color: var(--warning);
+}
+
+.content-message--modal {
+  display: flex;
+  align-items: center;
+  padding: 1rem;
+  gap: 1rem;
+  color: var(--gray-100);
+  font-size: 1.2rem;
+}
+
+.failed--modal h3 {
+  font-size: 2rem;
+  color: var(--danger);
+}
+
+.btn-message--modal {
+  float: right;
+  padding: 0.5rem 1rem;
+  display: flex;
+  gap: 0.8rem;
+}
+
+.btn-message--modal button {
+  padding: 0.3rem 0.5rem;
+  font-size: 1.1rem;
+  background-color: inherit;
+  border-radius: 0.5rem;
+  color: var(--gray-200);
+  border: 2px solid var(--gray-300);
 }
 
 .hidden {
