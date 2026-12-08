@@ -16,10 +16,11 @@
   </head>
   <body>
     <header class="site--header">
-      <img
-        src="{{ url_for('static', path='icons/Logo.png') }}"
-        alt="Todo app logo"
-      />
+      <a href="#"
+        ><img
+          src="{{ url_for('static', path='icons/Logo.png') }}"
+          alt="Todo app logo"
+      /></a>
     </header>
     <main>
       <div class="content">
@@ -54,8 +55,8 @@
           </button>
           <a href="{{ url_for('user_todos') }}"
             ><img
-              src="{{ url_for('static', path='/icons/home-32.png') }}"
-              alt="Home"
+              src="{{ url_for('static', path='/icons/list-32.png') }}"
+              alt="Todo list"
           /></a>
           <button type="button" id="openCreateTodoModal" aria-label="New todo">
             <img
@@ -179,10 +180,11 @@
         </div>
         <div class="btn-message--modal">
           <button class="close-message--modal">Cancel</button>
-          <button>Continue</button>
+          <button class="confirm-action--modal">Confirm</button>
         </div>
       </div>
     </div>
+    <script src="{{ url_for('static', path='js/utils.js') }}"></script>
     <!-- Check Authentication -->
     <script type="module">
       import { getCurrentUser, logOut } from "/static/js/auth.js";
@@ -202,66 +204,9 @@
       }
 
       UpdateUI();
+
+      // log out
       document.getElementById("logOut").addEventListener("click", logOut);
-    </script>
-    <!-- message modals -->
-    <script>
-      const messageModalSection = document.querySelector(
-        ".message-modal--section",
-      );
-      const successModal = document.querySelector(".success--modal");
-      const warningModal = document.querySelector(".warning--modal");
-      const failedModal = document.querySelector(".failed--modal");
-
-      const showSuccessModal = function (message) {
-        successModal.querySelector("p").textContent = message;
-        messageModalSection.classList.remove("hidden");
-        successModal.classList.remove("hidden");
-      };
-
-      const showWarningModal = function (message) {
-        warningModal.querySelector("p").textContent = message;
-        messageModalSection.classList.remove("hidden");
-        successModal.classList.remove("hidden");
-      };
-
-      const showFailedModal = function (message, status) {
-        failedModal.querySelector("p").textContent = message;
-        failedModal.querySelector("h3").textContent = status;
-        messageModalSection.classList.remove("hidden");
-        failedModal.classList.remove("hidden");
-      };
-
-      const closeMessageModal = function () {
-        messageModalSection.classList.add("hidden");
-        successModal.classList.add("hidden");
-        warningModal.classList.add("hidden");
-        failedModal.classList.add("hidden");
-      };
-
-      messageModalSection.addEventListener("click", (e) => {
-        if (e.target === messageModalSection) {
-          closeMessageModal();
-        }
-      });
-
-      document.querySelectorAll(".close-message--modal").forEach((btn) => {
-        btn.addEventListener("click", closeMessageModal);
-      });
-
-      // show the message pending after redirection
-      const flash = sessionStorage.getItem("todoFlash");
-
-      if (flash) {
-        sessionStorage.removeItem("todoFlash");
-        const { type, message, status } = JSON.parse(flash);
-
-        if (type === "success") {
-          showSuccessModal(message);
-        } else if (type === "error") {
-          showFailedModal(message, status);
-        }
-      }
     </script>
     <!-- new todo modal -->
     <script>
@@ -270,13 +215,7 @@
       const createTodoModal = document.querySelector(".create-todo--modal");
       const editTodoModal = document.querySelector(".edit-todo--modal");
 
-      const closeContentModal = function () {
-        modalSection.classList.add("hidden");
-        createTodoModal?.classList.add("hidden");
-        editTodoModal?.classList.add("hidden");
-      };
-
-      // get form values - create todo
+      // create todo
       createTodoForm.addEventListener("submit", async (e) => {
         e.preventDefault();
 
@@ -284,14 +223,7 @@
         const token = localStorage.getItem("access_token");
 
         if (!token) {
-          sessionStorage.setItem(
-            "todoFlash",
-            JSON.stringify({
-              type: "error",
-              message: "Invalid or expire token",
-              status: 401,
-            }),
-          );
+          setTodoFlash("error", "Invalid or expire token", 401);
           window.location.replace("/login");
           return;
         }
@@ -317,10 +249,7 @@
 
             if (response.status === 401) {
               localStorage.removeItem("access_token");
-              sessionStorage.setItem(
-                "todoFlash",
-                JSON.stringify({ type: "error", message: detail, status: 401 }),
-              );
+              setTodoFlash("error", detail, 401);
               window.location.replace("/login");
               return;
             }
@@ -329,13 +258,7 @@
             return;
           }
 
-          sessionStorage.setItem(
-            "todoFlash",
-            JSON.stringify({
-              type: "success",
-              message: "Todo created successfully.",
-            }),
-          );
+          setTodoFlash("success", "Todo created successfully.");
           window.location.replace("/todos");
         } catch (err) {
           showFailedModal(

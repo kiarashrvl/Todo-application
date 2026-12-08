@@ -36,7 +36,8 @@ export async function getCurrentUser() {
 }
 
 export function logOut() {
+  window.clearTodoFlash();
   localStorage.removeItem("access_token");
   currentUser = null;
-  window.location.replace("/");
+  window.location.replace("/login");
 }

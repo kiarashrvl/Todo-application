@@ -32,7 +32,7 @@
           alt="edit"
         />
       </button>
-      <button>
+      <button type="button" class="delete-todo-btn">
         <img
           src="{{ url_for('static', path='icons/remove-32.png') }}"
           alt="delete"
@@ -126,14 +126,7 @@
     const token = localStorage.getItem("access_token");
 
     if (!token) {
-      sessionStorage.setItem(
-        "todoFlash",
-        JSON.stringify({
-          type: "error",
-          message: "Invalid or expire token",
-          status: 401,
-        }),
-      );
+      setTodoFlash("error", "Invalid or expire token", 401);
       window.location.replace("/login");
       return;
     }
@@ -148,10 +141,7 @@
 
         if (response.status === 401) {
           localStorage.removeItem("access_token");
-          sessionStorage.setItem(
-            "todoFlash",
-            JSON.stringify({ type: "error", message: detail, status: 401 }),
-          );
+          setTodoFlash("error", detail, 401);
           window.location.replace("/login");
           return;
         }
@@ -189,14 +179,7 @@
 
     if (!token) {
       checkbox.checked = !completed;
-      sessionStorage.setItem(
-        "todoFlash",
-        JSON.stringify({
-          type: "error",
-          message: "Invalid or expire token",
-          status: 401,
-        }),
-      );
+      setTodoFlash("error", "Invalid or expire token", 401);
       window.location.replace("/login");
       return;
     }
@@ -216,10 +199,7 @@
 
         if (response.status === 401) {
           localStorage.removeItem("access_token");
-          sessionStorage.setItem(
-            "todoFlash",
-            JSON.stringify({ type: "error", message: detail, status: 401 }),
-          );
+          setTodoFlash("error", detail, 401);
           window.location.replace("/login");
           return;
         }
@@ -227,9 +207,12 @@
         showFailedModal(detail, response.status);
         return;
       }
-    } catch (error) {
+    } catch (err) {
       checkbox.checked = !completed;
-      console.error(error);
+      showFailedModal(
+        err instanceof Error ? err.message : String(err),
+        "Network error",
+      );
     }
   });
   loadTodos();
@@ -269,14 +252,7 @@
     const token = localStorage.getItem("access_token");
 
     if (!token) {
-      sessionStorage.setItem(
-        "todoFlash",
-        JSON.stringify({
-          type: "error",
-          message: "Invalid or expire token",
-          status: 401,
-        }),
-      );
+      setTodoFlash("error", "Invalid or expire token", 401);
       window.location.replace("/login");
       return;
     }
@@ -302,10 +278,7 @@
 
         if (response.status === 401) {
           localStorage.removeItem("access_token");
-          sessionStorage.setItem(
-            "todoFlash",
-            JSON.stringify({ type: "error", message: detail, status: 401 }),
-          );
+          setTodoFlash("error", detail, 401);
           window.location.replace("/login");
           return;
         }
@@ -314,18 +287,71 @@
         return;
       }
 
-      sessionStorage.setItem(
-        "todoFlash",
-        JSON.stringify({
-          type: "success",
-          message: "Todo created successfully.",
-        }),
-      );
+      setTodoFlash("success", "Todo created successfully.");
 
       window.location.reload();
     } catch (error) {
       window.console.error(error);
     }
   });
+  // open warning modal to confirm delete
+  todoList.addEventListener("click", (e) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+
+    const deleteButton = target.closest(".delete-todo-btn");
+    if (!deleteButton || !todoList.contains(deleteButton)) return;
+
+    parentEl = deleteButton.closest(".todo-section");
+    if (!parentEl) return;
+    todoId = parentEl.dataset.todoId;
+
+    showWarningModal("Selected todo will delete permenently. Are u sure?");
+  });
+
+  document
+    .querySelector(".confirm-action--modal")
+    .addEventListener("click", async (e) => {
+      const token = localStorage.getItem("access_token");
+
+      if (!token) {
+        setTodoFlash("error", "Invalid or expire token", 401);
+        window.location.replace("/login");
+        return;
+      }
+
+      try {
+        const response = await fetch(`/api/todos/${todoId}`, {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (!response.ok) {
+          const { detail } = await response.json();
+
+          if (response.status === 401) {
+            localStorage.removeItem("access_token");
+            setTodoFlash("error", detail, 401);
+            window.location.replace("/login");
+            return;
+          }
+
+          showFailedModal(detail, response.status);
+          return;
+        }
+        closeMessageModal();
+        parentEl.remove();
+        parentEl = undefined;
+        todoId = undefined;
+      } catch (err) {
+        showFailedModal(
+          err instanceof Error ? err.message : String(err),
+          "Network error",
+        );
+      }
+    });
 </script>
 {% endblock scripts %}
