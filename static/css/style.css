@@ -221,6 +221,22 @@ main {
   cursor: pointer;
 }
 
+.empty-todos {
+  height: calc(100vh - 11.5rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--purple);
+  font-size: 1.2rem;
+}
+
+.empty-todos button {
+  background-color: inherit;
+  border: none;
+  cursor: pointer;
+}
+
 .todos-section {
   width: 80%;
   height: fit-content;
@@ -232,7 +248,7 @@ main {
 .todos-header {
   display: flex;
   justify-content: space-between;
-  margin-inline: 1.5rem;
+  margin-inline: 2rem;
   color: var(--gray-200);
 }
 
@@ -499,6 +515,38 @@ main {
   border-radius: 0.5rem;
   color: var(--gray-200);
   border: 2px solid var(--gray-300);
+}
+
+.sort--drop-down {
+  position: relative;
+  width: 5rem;
+  text-align: center;
+  height: 1.5rem;
+}
+
+.sort--drop-down ul {
+  list-style-type: none;
+  position: absolute;
+  z-index: 999;
+  background-color: inherit;
+  box-shadow: 0.1rem 0.1rem 0.5rem rgba(0, 0, 0, 0.8);
+  display: none;
+}
+
+.sort--drop-down button {
+  width: 5rem;
+  height: 1.5rem;
+  color: var(--gray-100);
+  background-color: var(--gray-600);
+  border: none;
+}
+
+.sort--drop-down button:hover {
+  background-color: var(--gray-700);
+}
+
+.sort--drop-down:hover ul {
+  display: block;
 }
 
 .hidden {

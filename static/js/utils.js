@@ -35,6 +35,14 @@ function closeContentModal() {
   document.querySelector(".edit-todo--modal")?.classList.add("hidden");
 }
 
+function showCreateTodoModal() {
+  document.getElementById("createTodoTitle").value = "";
+  document.getElementById("createTodoDescription").value = "";
+  document.getElementById("createTodoPriority").value = 3;
+  document.querySelector(".modal-section").classList.remove("hidden");
+  document.querySelector(".create-todo--modal").classList.remove("hidden");
+}
+
 function setTodoFlash(type, message, status) {
   const flash = { type, message };
   if (status !== undefined) flash.status = status;
@@ -67,6 +75,10 @@ messageModalSection.addEventListener("click", (e) => {
 
 document.querySelectorAll(".close-message--modal").forEach((btn) => {
   btn.addEventListener("click", closeMessageModal);
+});
+
+document.querySelectorAll(".open-create-todo-modal").forEach((btn) => {
+  btn.addEventListener("click", showCreateTodoModal);
 });
 
 showTodoFlash();

@@ -58,7 +58,12 @@
               src="{{ url_for('static', path='/icons/list-32.png') }}"
               alt="Todo list"
           /></a>
-          <button type="button" id="openCreateTodoModal" aria-label="New todo">
+          <button
+            type="button"
+            id="openCreateTodoModal"
+            class="open-create-todo-modal"
+            aria-label="New todo"
+          >
             <img
               src="{{ url_for('static', path='/icons/add-32.png') }}"
               alt="New todo"
@@ -212,7 +217,6 @@
     <script>
       const createTodoForm = document.getElementById("createTodoForm");
       const modalSection = document.querySelector(".modal-section");
-      const createTodoModal = document.querySelector(".create-todo--modal");
       const editTodoModal = document.querySelector(".edit-todo--modal");
 
       // create todo
@@ -280,16 +284,6 @@
         }
       });
 
-      // open create new todo modal
-      document
-        .getElementById("openCreateTodoModal")
-        .addEventListener("click", () => {
-          document.getElementById("createTodoTitle").value = "";
-          document.getElementById("createTodoDescription").value = "";
-          document.getElementById("createTodoPriority").value = 3;
-          modalSection.classList.remove("hidden");
-          createTodoModal.classList.remove("hidden");
-        });
     </script>
     {% block scripts %} {% endblock scripts %}
   </body>

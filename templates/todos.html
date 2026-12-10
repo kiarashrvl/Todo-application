@@ -1,11 +1,24 @@
 {% extends "layout.html" %} {% block content %}
+<div class="empty-todos hidden">
+  <p>You don't have any todo yet.<br />Get started ...</p>
+  <button type="button" class="empty-todos-btn open-create-todo-modal">
+    <img src="{{ url_for('static', path='icons/create-64.png') }}" alt="" />
+  </button>
+</div>
 <div
-  class="todos-section"
+  class="todos-section hidden"
   style="--done-icon: url('{{ request.url_for('static', path='/icons/done-32.png') }}')"
 >
   <div class="todos-header">
     <p>todos</p>
-    <p>sort by</p>
+    <div class="sort--drop-down">
+      <p>sort by▾</p>
+      <ul>
+        <li><button type="button" data-sort="date">date</button></li>
+        <li><button type="button" data-sort="priority">priority</button></li>
+        <li><button type="button" data-sort="state">state</button></li>
+      </ul>
+    </div>
   </div>
   <div id="todo-list"></div>
 </div>
@@ -106,6 +119,14 @@
 <script>
   const todoList = document.getElementById("todo-list");
   const todoTemplate = document.getElementById("todo-template");
+  const emptyTodos = document.querySelector(".empty-todos");
+  const todosSection = document.querySelector(".todos-section");
+  const sortMethods = ["date", "priority", "state"];
+  const savedSortMethod = localStorage.getItem("todoSortMethod");
+  let currentSortMethod = sortMethods.includes(savedSortMethod)
+    ? savedSortMethod
+    : "date";
+  let todos;
 
   //render todo
   function renderTodo(todo) {
@@ -120,6 +141,55 @@
     todoElement.querySelector(".todo-detail p").textContent = todo.description;
     todoList.append(todoElement);
   }
+
+  function renderSortedTodos() {
+    const sortedTodos = [...todos].sort((a, b) => {
+      const recentFirst =
+        Date.parse(b.date_deployed) - Date.parse(a.date_deployed) ||
+        b.id - a.id;
+
+      if (currentSortMethod === "priority") {
+        return a.priority - b.priority || recentFirst;
+      }
+
+      if (currentSortMethod === "state") {
+        return Number(a.completed) - Number(b.completed) || recentFirst;
+      }
+
+      return recentFirst;
+    });
+
+    todoList.replaceChildren();
+    sortedTodos.forEach(renderTodo);
+  }
+
+  function updateSortButtons() {
+    document
+      .querySelectorAll(".sort--drop-down button[data-sort]")
+      .forEach((button) => {
+        button.setAttribute(
+          "aria-pressed",
+          String(button.dataset.sort === currentSortMethod),
+        );
+      });
+  }
+
+  document
+    .querySelector(".sort--drop-down")
+    .addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+
+      const button = target.closest("button[data-sort]");
+      if (!(button instanceof HTMLButtonElement)) return;
+
+      currentSortMethod = button.dataset.sort;
+      localStorage.setItem("todoSortMethod", currentSortMethod);
+      updateSortButtons();
+      renderSortedTodos();
+    });
+
+  updateSortButtons();
 
   //get todos from /api/todos
   async function loadTodos() {
@@ -150,13 +220,19 @@
         return;
       }
 
-      const todos = await response.json();
+      todos = await response.json();
       if (todos.length === 0) {
-        // need to work
+        todosSection.classList.add("hidden");
+        emptyTodos.classList.remove("hidden");
         return;
       }
 
-      todos.forEach(renderTodo);
+      console.log(todos);
+
+      emptyTodos.classList.add("hidden");
+      todosSection.classList.remove("hidden");
+
+      renderSortedTodos();
     } catch (err) {
       showFailedModal(
         err instanceof Error ? err.message : String(err),
@@ -206,6 +282,14 @@
 
         showFailedModal(detail, response.status);
         return;
+      }
+
+      const todo = todos.find(
+        (item) => item.id === Number(todoSection.dataset.todoId),
+      );
+      if (todo) {
+        todo.completed = completed;
+        renderSortedTodos();
       }
     } catch (err) {
       checkbox.checked = !completed;
@@ -294,6 +378,7 @@
       window.console.error(error);
     }
   });
+
   // open warning modal to confirm delete
   todoList.addEventListener("click", (e) => {
     const target = e.target;
@@ -343,9 +428,15 @@
           return;
         }
         closeMessageModal();
+        todos = todos.filter((todo) => todo.id !== Number(todoId));
         parentEl.remove();
         parentEl = undefined;
         todoId = undefined;
+
+        if (todoList.childElementCount === 0) {
+          todosSection.classList.add("hidden");
+          emptyTodos.classList.remove("hidden");
+        }
       } catch (err) {
         showFailedModal(
           err instanceof Error ? err.message : String(err),
