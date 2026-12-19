@@ -115,6 +115,7 @@
       });
 
       if (response.ok) {
+        setTodoFlash("success", "Registered successfully.");
         window.location.assign("/login");
       } else {
         const error = await response.json();

@@ -10,14 +10,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from database import Base, engine
+from database import engine
 from routers import todos, users
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     yield
     await engine.dispose()
 
@@ -43,6 +41,10 @@ async def login_page(request: Request):
 @app.get('/register', include_in_schema=False)
 async def register_page(request: Request): 
     return templates.TemplateResponse(request, 'register.html', {'title': 'Register'})
+
+@app.get('/profile', include_in_schema=False)
+async def profile_page(request: Request):
+    return templates.TemplateResponse(request, 'profile.html', {'title': 'Profile'})
 
 
 @app.exception_handler(StarletteHTTPException)

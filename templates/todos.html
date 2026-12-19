@@ -10,7 +10,6 @@
   style="--done-icon: url('{{ request.url_for('static', path='/icons/done-32.png') }}')"
 >
   <div class="todos-header">
-    <p>todos</p>
     <div class="sort--drop-down">
       <p>sort by▾</p>
       <ul>
@@ -19,6 +18,7 @@
         <li><button type="button" data-sort="state">state</button></li>
       </ul>
     </div>
+    <p id="sort-method"></p>
   </div>
   <div id="todo-list"></div>
 </div>
@@ -121,6 +121,7 @@
   const todoTemplate = document.getElementById("todo-template");
   const emptyTodos = document.querySelector(".empty-todos");
   const todosSection = document.querySelector(".todos-section");
+  const sortMethodDisplay = document.getElementById("sort-method");
   const sortMethods = ["date", "priority", "state"];
   const savedSortMethod = localStorage.getItem("todoSortMethod");
   let currentSortMethod = sortMethods.includes(savedSortMethod)
@@ -164,6 +165,8 @@
   }
 
   function updateSortButtons() {
+    sortMethodDisplay.textContent = currentSortMethod;
+
     document
       .querySelectorAll(".sort--drop-down button[data-sort]")
       .forEach((button) => {

@@ -114,7 +114,7 @@ async def user_update_partial(user_id: int, edited_user: UserUpdate, current_use
 async def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     
     if current_user.id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to update this user')
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to delete this user')
     
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
