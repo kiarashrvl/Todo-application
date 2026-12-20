@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exception_handlers import (
     http_exception_handler,
     request_validation_exception_handler,
@@ -8,9 +9,11 @@ from fastapi.exception_handlers import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from database import engine
+from database import engine, get_db
 from routers import todos, users
 
 
@@ -28,6 +31,14 @@ templates = Jinja2Templates(directory='templates')
 app.include_router(router=users.router, prefix='/api/users', tags=['users'])
 app.include_router(router=todos.router, prefix='/api/todos', tags=['todos'])
 
+
+@app.get('/health')
+async def cheack_health(db: Annotated[AsyncSession, Depends(get_db)]):
+    try:
+        db.execute(text('SELECT 1'))
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail='Database unavailable') from exc
+    return {'status': 'healthy'}
 
 @app.get('/', include_in_schema=False)
 @app.get('/todos', include_in_schema=False, name='user_todos')

@@ -6,6 +6,7 @@ os.environ['DATABASE_URL'] = 'postgresql+psycopg://postgres:67a.r2352@localhost:
 os.environ['SECRET_KEY'] = 'random_secret_key_for_testing_only'
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -14,6 +15,13 @@ from database import Base, get_db
 from main import app
 
 pytest_plugins = ['anyio']
+
+
+@pytest.hookimpl
+def pytest_asyncio_loop_factories(config, item):
+    return {
+        'selector': lambda: asyncio.SelectorEventLoop()
+    }
 
 
 @pytest.fixture(scope='session')
@@ -34,7 +42,7 @@ def test_engine():
     return engine
 
 
-@pytest.fixture(scope='session')
+@pytest_asyncio.fixture(scope='session', loop_scope='session')
 async def setup_database(test_engine):
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -124,7 +132,7 @@ async def login_test_user(
         }
     )
 
-    assert response.status_code == 201 , f"Failed to login user: {response.text}"
+    assert response.status_code == 200, f"Failed to login user: {response.text}"
     return response.json()['access_token']
 
 

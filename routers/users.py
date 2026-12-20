@@ -1,7 +1,7 @@
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +11,15 @@ import models
 from auth import CurrentUser, create_access_token, hash_password, verify_password
 from config import settings
 from database import get_db
-from schema import TodoResponse, Token, UserCreate, UserPrivate, UserPublic, UserUpdate
+from schema import (
+    PaginatedTodosResponse,
+    TodoResponse,
+    Token,
+    UserCreate,
+    UserPrivate,
+    UserPublic,
+    UserUpdate,
+)
 
 router = APIRouter()
 
@@ -22,7 +30,7 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
     result = await db.execute(select(models.User).where(func.lower(models.User.email) == user.email.lower()))
     existing_email = result.scalars().first()
     if existing_email:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist')
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist.')
 
     result = await db.execute(select(models.User).where(func.lower(models.User.username) == user.username.lower()))
     existing_user = result.scalars().first()
@@ -125,14 +133,48 @@ async def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[Asy
     await db.commit()
 
 
-@router.get('/{user_id}/todos', response_model=list[TodoResponse])
-async def get_user_todos(user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+@router.get('/{user_id}/todos', response_model=PaginatedTodosResponse)
+async def get_user_todos(
+    user_id: int, 
+    db: Annotated[AsyncSession, Depends(get_db)], 
+    skip: Annotated[int, Query(ge=0)] = 0, 
+    limit: Annotated[int, Query(ge=1, le=25)] = settings.todos_per_page, 
+    sort: Annotated[Literal['date', 'priority', 'state'], Query()] = 'date', 
+    order: Annotated[Literal['asc', 'desc'], Query()] = 'desc'
+):
 
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user: 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
 
-    result = await db.execute(select(models.Todo).options(selectinload(models.Todo.author)).where(models.Todo.user_id == user.id).order_by(models.Todo.date_deployed.desc()))
+    count_result = await db.execute(select(func.count()).select_from(models.Todo).where(models.Todo.user_id == user_id))
+    total = count_result.scalar() or 0
+
+    sort_methods = {
+        'date': models.Todo.date_deployed,
+        'priority': models.Todo.priority,
+        'state': models.Todo.completed
+    }
+    sort_method = sort_methods[sort]
+    sort_expression = sort_method.desc() if order == 'desc' else sort_method.asc()
+
+    result = await db.execute(
+        select(models.Todo)
+        .options(selectinload(models.Todo.author))
+        .where(models.Todo.user_id == user_id)
+        .order_by(sort_expression)
+        .offset(skip)
+        .limit(limit)
+    )
     todos = result.scalars().all()
-    return todos
+
+    return PaginatedTodosResponse(
+        todos= [TodoResponse.model_validate(todo) for todo in todos],
+        total= total,
+        limit= limit,
+        skip= skip,
+        sort= sort,
+        order= order,
+        has_more= skip + len(todos) < total
+    )

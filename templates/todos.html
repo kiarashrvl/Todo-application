@@ -10,19 +10,29 @@
   style="--done-icon: url('{{ request.url_for('static', path='/icons/done-32.png') }}')"
 >
   <div class="todos-header">
-    <div class="sort--drop-down">
-      <p>sort by▾</p>
-      <ul>
-        <li><button type="button" data-sort="date">date</button></li>
-        <li><button type="button" data-sort="priority">priority</button></li>
-        <li><button type="button" data-sort="state">state</button></li>
-      </ul>
+    <div class="sort-section">
+      <div class="sort--drop-down">
+        <span>sort by▾</span>
+        <ul>
+          <li><button type="button" data-sort="date">date</button></li>
+          <li><button type="button" data-sort="priority">priority</button></li>
+          <li><button type="button" data-sort="state">state</button></li>
+        </ul>
+      </div>
+      <small id="sort-method"></small>
     </div>
-    <p id="sort-method"></p>
+    <button type="button" class="order-section" id="toggle-order">
+      <span>⇅</span>
+      <small id="order-method"></small>
+    </button>
   </div>
   <div id="todo-list"></div>
 </div>
-
+<div class="todos-pagination">
+  <button type="button" id="todos-prev">Previous</button>
+  <small id="todos-page-info"></small>
+  <button type="button" id="todos-next">Next</button>
+</div>
 <template id="todo-template">
   <div class="todo-section">
     <div class="todo-completed">
@@ -122,11 +132,17 @@
   const emptyTodos = document.querySelector(".empty-todos");
   const todosSection = document.querySelector(".todos-section");
   const sortMethodDisplay = document.getElementById("sort-method");
+  const orderMethodDisplay = document.getElementById("order-method");
   const sortMethods = ["date", "priority", "state"];
   const savedSortMethod = localStorage.getItem("todoSortMethod");
   let currentSortMethod = sortMethods.includes(savedSortMethod)
     ? savedSortMethod
     : "date";
+  let currentOrder =
+    localStorage.getItem("todoSortOrder") === "asc" ? "asc" : "desc";
+  let currentSkip = 0;
+  let pageLimit = 10;
+  let totalTodos = 0;
   let todos;
 
   //render todo
@@ -143,29 +159,9 @@
     todoList.append(todoElement);
   }
 
-  function renderSortedTodos() {
-    const sortedTodos = [...todos].sort((a, b) => {
-      const recentFirst =
-        Date.parse(b.date_deployed) - Date.parse(a.date_deployed) ||
-        b.id - a.id;
-
-      if (currentSortMethod === "priority") {
-        return a.priority - b.priority || recentFirst;
-      }
-
-      if (currentSortMethod === "state") {
-        return Number(a.completed) - Number(b.completed) || recentFirst;
-      }
-
-      return recentFirst;
-    });
-
-    todoList.replaceChildren();
-    sortedTodos.forEach(renderTodo);
-  }
-
   function updateSortButtons() {
     sortMethodDisplay.textContent = currentSortMethod;
+    orderMethodDisplay.textContent = currentOrder;
 
     document
       .querySelectorAll(".sort--drop-down button[data-sort]")
@@ -188,14 +184,23 @@
 
       currentSortMethod = button.dataset.sort;
       localStorage.setItem("todoSortMethod", currentSortMethod);
+      currentSkip = 0;
       updateSortButtons();
-      renderSortedTodos();
+      loadTodos();
     });
+
+  document.getElementById("toggle-order").addEventListener("click", () => {
+    currentOrder = currentOrder === "desc" ? "asc" : "desc";
+    localStorage.setItem("todoSortOrder", currentOrder);
+    currentSkip = 0;
+    updateSortButtons();
+    loadTodos();
+  });
 
   updateSortButtons();
 
-  //get todos from /api/todos
-  async function loadTodos() {
+  //get paginated todos for the authenticated user
+  async function loadTodos(skip = currentSkip) {
     const token = localStorage.getItem("access_token");
 
     if (!token) {
@@ -205,7 +210,12 @@
     }
 
     try {
-      const response = await fetch("/api/todos", {
+      const params = new URLSearchParams({
+        skip: String(skip),
+        sort: currentSortMethod,
+        order: currentOrder,
+      });
+      const response = await fetch(`/api/todos?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -223,19 +233,24 @@
         return;
       }
 
-      todos = await response.json();
-      if (todos.length === 0) {
+      const page = await response.json();
+      todos = page.todos;
+      currentSkip = page.skip;
+      pageLimit = page.limit;
+      totalTodos = page.total;
+
+      if (page.total === 0) {
         todosSection.classList.add("hidden");
         emptyTodos.classList.remove("hidden");
         return;
       }
 
-      console.log(todos);
-
       emptyTodos.classList.add("hidden");
       todosSection.classList.remove("hidden");
 
-      renderSortedTodos();
+      todoList.replaceChildren();
+      todos.forEach(renderTodo);
+      updatePagination();
     } catch (err) {
       showFailedModal(
         err instanceof Error ? err.message : String(err),
@@ -243,6 +258,26 @@
       );
     }
   }
+
+  function updatePagination() {
+    document.getElementById("todos-prev").disabled = currentSkip === 0;
+    document.getElementById("todos-next").disabled =
+      currentSkip + todos.length >= totalTodos;
+    const first = totalTodos === 0 ? 0 : currentSkip + 1;
+    const last = Math.min(currentSkip + todos.length, totalTodos);
+    document.getElementById("todos-page-info").textContent =
+      `${first}-${last} of ${totalTodos}`;
+  }
+
+  document.getElementById("todos-prev").addEventListener("click", () => {
+    currentSkip = Math.max(0, currentSkip - pageLimit);
+    loadTodos();
+  });
+
+  document.getElementById("todos-next").addEventListener("click", () => {
+    currentSkip += pageLimit;
+    loadTodos();
+  });
 
   // update todo from todo-list
   todoList.addEventListener("change", async (event) => {
@@ -292,7 +327,7 @@
       );
       if (todo) {
         todo.completed = completed;
-        renderSortedTodos();
+        loadTodos();
       }
     } catch (err) {
       checkbox.checked = !completed;
@@ -374,7 +409,7 @@
         return;
       }
 
-      setTodoFlash("success", "Todo created successfully.");
+      setTodoFlash("success", "Todo updated successfully.");
 
       window.location.reload();
     } catch (error) {

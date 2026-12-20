@@ -1,27 +1,59 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import models
 from auth import CurrentUser
+from config import settings
 from database import get_db
-from schema import TodoCreate, TodoResponse, TodoUpdate
+from schema import PaginatedTodosResponse, TodoCreate, TodoResponse, TodoUpdate
 
 router = APIRouter()
 
 
-@router.get('', response_model=list[TodoResponse])
-async def list_todos(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+@router.get('', response_model=PaginatedTodosResponse)
+async def list_todos(
+    current_user: CurrentUser, 
+    db: Annotated[AsyncSession, Depends(get_db)],
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=25)] = settings.todos_per_page,
+    sort: Annotated[Literal["date", "priority", "state"], Query()] = 'date',
+    order: Annotated[Literal['desc', 'asc'], Query()] = 'desc'
+):
+
+    count_result = await db.execute(select(func.count()).select_from(models.Todo).where(models.Todo.user_id == current_user.id))
+    total = count_result.scalar() or 0
+
+    sort_methods = {
+        'date': models.Todo.date_deployed,
+        'priority': models.Todo.priority,
+        'state': models.Todo.completed
+    }
+    sort_method = sort_methods[sort]
+    sort_expression = sort_method.desc() if order == 'desc' else sort_method.asc()
+
     result = await db.execute(
         select(models.Todo)
         .options(selectinload(models.Todo.author))
         .where(models.Todo.user_id == current_user.id)
-        .order_by(models.Todo.date_deployed.desc())
+        .order_by(sort_expression)
+        .offset(skip)
+        .limit(limit)
     )
-    return result.scalars().all()
+    todos = result.scalars().all()
+
+    return PaginatedTodosResponse(
+        todos= [TodoResponse.model_validate(todo) for todo in todos],
+        total= total,
+        limit= limit, 
+        skip= skip,
+        sort= sort,
+        order= order,
+        has_more= skip + len(todos) < total
+    )
 
 
 @router.post('', status_code=status.HTTP_201_CREATED)

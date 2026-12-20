@@ -252,14 +252,10 @@ main {
   color: var(--gray-200);
 }
 
-.todos-header p {
-  display: inline-block;
-}
-
 .todo-section {
   border: 1px solid var(--gray-700);
   border-radius: 1rem;
-  margin-top: 1rem;
+  margin-block: 0.5rem;
   background-color: var(--gray-500);
   color: var(--gray-100);
   display: flex;
@@ -521,7 +517,11 @@ main {
   position: relative;
   width: 5rem;
   text-align: center;
-  height: 1.5rem;
+}
+
+.sort-section {
+  display: flex;
+  align-items: baseline;
 }
 
 .sort--drop-down ul {
@@ -547,6 +547,13 @@ main {
 
 .sort--drop-down:hover ul {
   display: block;
+}
+
+.order-section {
+  background-color: inherit;
+  border: none;
+  color: inherit;
+  cursor: pointer;
 }
 
 .hidden {

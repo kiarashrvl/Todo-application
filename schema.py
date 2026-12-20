@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -52,7 +53,16 @@ class TodoUpdate(BaseModel):
     completed: bool | None = Field(default=None)
     priority: int | None = Field(gt=0, lt=6, default=None)
 
+class PaginatedTodosResponse(BaseModel):
+    todos: list[TodoResponse]
+    total: int 
+    limit: int 
+    skip: int
+    sort: Literal["date", "priority", "state"]
+    order: Literal["asc", "desc"]
+    has_more: bool
 
 class Token(BaseModel):
     access_token: str
     token_type: str
+
