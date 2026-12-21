@@ -43,8 +43,16 @@ main {
   background-color: var(--gray-600);
 }
 
+footer {
+  height: 5rem;
+  background-color: var(--gray-700);
+  color: var(--gray-100);
+  align-content: center;
+  justify-items: center;
+}
 .content {
   transform: translateY(-1.5rem);
+  padding-bottom: 0.5rem;
 }
 
 .content-section {
@@ -554,6 +562,12 @@ main {
   border: none;
   color: inherit;
   cursor: pointer;
+}
+
+.todos-pagination {
+  margin-top: 1rem;
+  justify-self: center;
+  color: var(--gray-100);
 }
 
 .hidden {

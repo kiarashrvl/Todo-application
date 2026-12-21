@@ -28,7 +28,7 @@
   </div>
   <div id="todo-list"></div>
 </div>
-<div class="todos-pagination">
+<div class="todos-pagination hidden">
   <button type="button" id="todos-prev">Previous</button>
   <small id="todos-page-info"></small>
   <button type="button" id="todos-next">Next</button>
@@ -45,6 +45,7 @@
 
     <div class="todo-detail">
       <h3></h3>
+      <small></small>
       <p></p>
     </div>
 
@@ -144,8 +145,9 @@
   let pageLimit = 10;
   let totalTodos = 0;
   let todos;
+  let parentEl;
+  let todoId;
 
-  //render todo
   function renderTodo(todo) {
     const todoElement = todoTemplate.content.cloneNode(true);
     const checkbox = todoElement.querySelector(".todo-checkbox");
@@ -156,6 +158,16 @@
     checkbox.checked = todo.completed;
     todoElement.querySelector(".todo-detail h3").textContent = todo.title;
     todoElement.querySelector(".todo-detail p").textContent = todo.description;
+    const isoDate = String(todo.date_deployed).replace(
+      /\.(\d{3})\d+(?=(?:Z|[+-]\d{2}:?\d{2})?$)/,
+      ".$1",
+    );
+    const deployedDate = new Date(isoDate);
+    todoElement.querySelector(".todo-detail small").textContent = Number.isNaN(
+      deployedDate.getTime(),
+    )
+      ? "Invalid date"
+      : deployedDate.toLocaleString();
     todoList.append(todoElement);
   }
 
@@ -173,6 +185,17 @@
       });
   }
 
+  function updatePagination() {
+    document.getElementById("todos-prev").disabled = currentSkip === 0;
+    document.getElementById("todos-next").disabled =
+      currentSkip + todos.length >= totalTodos;
+    const first = totalTodos === 0 ? 0 : currentSkip + 1;
+    const last = Math.min(currentSkip + todos.length, totalTodos);
+    document.getElementById("todos-page-info").textContent =
+      `${first}-${last} of ${totalTodos}`;
+  }
+
+  // change sort method
   document
     .querySelector(".sort--drop-down")
     .addEventListener("click", (event) => {
@@ -189,6 +212,7 @@
       loadTodos();
     });
 
+  // change order method
   document.getElementById("toggle-order").addEventListener("click", () => {
     currentOrder = currentOrder === "desc" ? "asc" : "desc";
     localStorage.setItem("todoSortOrder", currentOrder);
@@ -245,9 +269,14 @@
         return;
       }
 
+      if ((currentSkip == 0) & !page.has_more) {
+        document.querySelector(".todos-pagination").classList.add("hidden");
+      } else {
+        document.querySelector(".todos-pagination").classList.remove("hidden");
+      }
+
       emptyTodos.classList.add("hidden");
       todosSection.classList.remove("hidden");
-
       todoList.replaceChildren();
       todos.forEach(renderTodo);
       updatePagination();
@@ -258,16 +287,7 @@
       );
     }
   }
-
-  function updatePagination() {
-    document.getElementById("todos-prev").disabled = currentSkip === 0;
-    document.getElementById("todos-next").disabled =
-      currentSkip + todos.length >= totalTodos;
-    const first = totalTodos === 0 ? 0 : currentSkip + 1;
-    const last = Math.min(currentSkip + todos.length, totalTodos);
-    document.getElementById("todos-page-info").textContent =
-      `${first}-${last} of ${totalTodos}`;
-  }
+  loadTodos();
 
   document.getElementById("todos-prev").addEventListener("click", () => {
     currentSkip = Math.max(0, currentSkip - pageLimit);
@@ -337,12 +357,8 @@
       );
     }
   });
-  loadTodos();
 
   // open update todo modal
-  let parentEl;
-  let todoId;
-
   todoList.addEventListener("click", (e) => {
     const target = e.target;
     if (!(target instanceof Element)) return;
@@ -432,6 +448,7 @@
     showWarningModal("Selected todo will delete permenently. Are u sure?");
   });
 
+  // confirm delete todo
   document
     .querySelector(".confirm-action--modal")
     .addEventListener("click", async (e) => {
@@ -475,6 +492,8 @@
           todosSection.classList.add("hidden");
           emptyTodos.classList.remove("hidden");
         }
+
+        loadTodos();
       } catch (err) {
         showFailedModal(
           err instanceof Error ? err.message : String(err),
