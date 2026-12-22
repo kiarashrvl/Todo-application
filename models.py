@@ -16,7 +16,6 @@ class User(Base):
     email : Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
     hashed_password : Mapped[str] = mapped_column(String(200), nullable=False)
     birth_date : Mapped[date] = mapped_column(Date, nullable=False)
-    role : Mapped[str | None] = mapped_column(String(25), default='user')
     todos : Mapped[list[Todo]] = relationship(back_populates='author', cascade='all, delete-orphan')
 
     

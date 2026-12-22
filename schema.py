@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class UserBase(BaseModel):
     username: str = Field(min_length=3, max_length=25)
     email: EmailStr = Field(max_length=120)
-    role: str = Field(default= 'user')
 
 class UserCreate(UserBase): 
     password: str = Field(min_length=8)
@@ -17,17 +16,16 @@ class UserUpdate(UserBase):
     username: str | None = Field(min_length=3, max_length=25, default=None)
     email: EmailStr | None = Field(max_length=120, default=None)
     birth_date: date | None = Field(default=None)
-    role: str | None = Field(default=None)
 
 class UserPublic(BaseModel):
     model_config= ConfigDict(from_attributes=True)
-
+ 
     id: int
     username: str
-    role: str
         
 class UserPrivate(UserPublic):
     email: EmailStr
+    birth_date: date
 
 
 class TodoBase(BaseModel):

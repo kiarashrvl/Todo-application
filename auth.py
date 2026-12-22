@@ -14,7 +14,7 @@ from database import get_db
 
 password_hash = PasswordHash.recommended()
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl= '/api/users/token')
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl= '/api/users/token', auto_error=False)
 
 
 
@@ -60,9 +60,20 @@ def verify_access_token(token: str) -> str | None:
 
 async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotated[AsyncSession, Depends(get_db)]) -> models.User:
 
+        if token is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required",
+                headers={"WWW-Authenticate": "Bearer"},
+                )
+
         payload_sub = verify_access_token(token)
         if payload_sub is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expire token', headers= {'WWW-Authenticate': 'Bearer'})
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, 
+                detail='Invalid or expire token', 
+                headers= {'WWW-Authenticate': 'Bearer'}
+                )
 
         try:
             user_id = int(payload_sub)

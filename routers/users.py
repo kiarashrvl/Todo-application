@@ -42,7 +42,6 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
         email = user.email.lower(),
         hashed_password = hash_password(user.password),
         birth_date = user.birth_date,
-        role = user.role
     )
     db.add(new_user)
     await db.commit()
@@ -81,16 +80,10 @@ async def get_user(user_id : int, db: Annotated[AsyncSession, Depends(get_db)]):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
 
     
-@router.patch('/{user_id}', response_model=UserPrivate)
-async def user_update_partial(user_id: int, edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+@router.patch('/me', response_model=UserPrivate)
+async def user_update_partial(edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
 
-    if current_user.id != user_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to update this user')
-
-    result = await db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalars().first()
-    if not user: 
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
+    user = current_user
 
     if edited_user.username is not None and user.username.lower() != edited_user.username.lower():
         result = await db.execute(select(models.User).where(func.lower(models.User.username) == edited_user.username.lower()))
@@ -102,7 +95,7 @@ async def user_update_partial(user_id: int, edited_user: UserUpdate, current_use
         result = await db.execute(select(models.User).where(func.lower(models.User.email) == edited_user.email.lower()))
         existing_email = result.scalars().first()
         if existing_email:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Email already exist')
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist')
 
     if edited_user.username is not None:
         user.username = edited_user.username
@@ -110,26 +103,15 @@ async def user_update_partial(user_id: int, edited_user: UserUpdate, current_use
         user.email = edited_user.email.lower()
     if edited_user.birth_date is not None:
         user.birth_date = edited_user.birth_date
-    if edited_user.role is not None:
-        user.role = edited_user.role.lower()
 
     await db.commit()
     await db.refresh(user)
     return user
 
 
-@router.delete('/{user_id}', status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(user_id: int, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
-    
-    if current_user.id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not authorized to delete this user')
-    
-    result = await db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalars().first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
-
-    await db.delete(user)
+@router.delete('/me', status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+    await db.delete(current_user)
     await db.commit()
 
 
