@@ -136,5 +136,27 @@ async def login_test_user(
     return response.json()['access_token']
 
 
+async def create_test_todo(
+        client: AsyncClient,
+        token: str,
+        title: str = 'test todo title',
+        description: str = 'description for test todo',
+        priority: int = 3,
+        completed: bool = False
+) -> dict:
+    response = await client.post(
+        '/api/todos',
+        headers= {'Authorization': f'Bearer {token}'},
+        json= {
+            'title': title,
+            'description': description,
+            'priority': priority,
+            'completed': completed
+        }
+    )
+    assert response.status_code == 201 , f"Failed to create todo: {response.text}"
+    return response.json()
+
+
 def auth_header(token):
     return {'Authorization': f'Bearer {token}'}

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +23,21 @@ from schema import (
 )
 
 router = APIRouter()
+
+
+def _integrity_error_detail(error: IntegrityError) -> str:
+    constraint = getattr(
+        getattr(error.orig, 'diag', None),
+        'constraint_name',
+        '',
+    ) or ''
+    error_text = f"{constraint} {error.orig}".lower()
+
+    if 'email' in error_text:
+        return 'Email already exist.'
+    if 'username' in error_text:
+        return 'Username already exist.'
+    return 'Email or username already exist.'
 
 
 @router.post('', status_code=status.HTTP_201_CREATED, response_model=UserPrivate)
@@ -44,8 +60,15 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
         birth_date = user.birth_date,
     )
     db.add(new_user)
-    await db.commit()
-    await db.refresh(new_user)
+    try:
+        await db.commit()
+        await db.refresh(new_user)
+    except IntegrityError as error:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_integrity_error_detail(error)
+        ) from error
 
     return new_user
 
@@ -77,11 +100,11 @@ async def get_user(user_id : int, db: Annotated[AsyncSession, Depends(get_db)]):
     if user: 
         return user
     
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found.')
 
     
 @router.patch('/me', response_model=UserPrivate)
-async def user_update_partial(edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+async def user_partial_update(edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
 
     user = current_user
 
@@ -89,13 +112,13 @@ async def user_update_partial(edited_user: UserUpdate, current_user: CurrentUser
         result = await db.execute(select(models.User).where(func.lower(models.User.username) == edited_user.username.lower()))
         existing_username = result.scalars().first()
         if existing_username:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist')
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist.')
 
     if edited_user.email is not None and user.email.lower() != edited_user.email.lower():
         result = await db.execute(select(models.User).where(func.lower(models.User.email) == edited_user.email.lower()))
         existing_email = result.scalars().first()
         if existing_email:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist')
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist.')
 
     if edited_user.username is not None:
         user.username = edited_user.username
@@ -104,8 +127,15 @@ async def user_update_partial(edited_user: UserUpdate, current_user: CurrentUser
     if edited_user.birth_date is not None:
         user.birth_date = edited_user.birth_date
 
-    await db.commit()
-    await db.refresh(user)
+    try:
+        await db.commit()
+        await db.refresh(user)
+    except IntegrityError as error:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_integrity_error_detail(error)
+        ) from error
     return user
 
 
@@ -128,7 +158,7 @@ async def get_user_todos(
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
     if not user: 
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found.')
 
     count_result = await db.execute(select(func.count()).select_from(models.Todo).where(models.Todo.user_id == user_id))
     total = count_result.scalar() or 0

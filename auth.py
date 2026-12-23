@@ -63,7 +63,7 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: An
         if token is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authentication required",
+                detail="Authentication required.",
                 headers={"WWW-Authenticate": "Bearer"},
                 )
 
@@ -71,19 +71,21 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: An
         if payload_sub is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, 
-                detail='Invalid or expire token', 
+                detail='Invalid or expire token.', 
                 headers= {'WWW-Authenticate': 'Bearer'}
                 )
 
         try:
             user_id = int(payload_sub)
         except (TypeError, ValueError):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expire token', headers= {'WWW-Authenticate': 'Bearer'})
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expire token.', headers= {'WWW-Authenticate': 'Bearer'})
+        if isinstance(payload_sub, bool) or not 1 <= user_id <= 2147483647:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expire token.', headers= {'WWW-Authenticate': 'Bearer'})
 
         result = await db.execute(select(models.User).where(models.User.id == user_id))
         user = result.scalars().first()
         if not user:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail='User not found',headers={'WWW-Authenticate': 'Bearer'})
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail='User not found.',headers={'WWW-Authenticate': 'Bearer'})
 
         return user
 
