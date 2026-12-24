@@ -18,7 +18,7 @@ router = APIRouter()
 async def list_todos(
     current_user: CurrentUser, 
     db: Annotated[AsyncSession, Depends(get_db)],
-    skip: Annotated[int, Query(ge=0)] = 0,
+    skip: Annotated[int, Query(ge=0, le=2147483647)] = 0,
     limit: Annotated[int, Query(ge=1, le=25)] = settings.todos_per_page,
     sort: Annotated[Literal["date", "priority", "state"], Query()] = 'date',
     order: Annotated[Literal['desc', 'asc'], Query()] = 'desc'

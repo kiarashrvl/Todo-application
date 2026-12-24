@@ -1,18 +1,24 @@
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import models
-from auth import CurrentUser, create_access_token, hash_password, verify_password
+from auth import (
+    CurrentUser,
+    create_access_token,
+    hash_password,
+    login_credentials,
+    verify_password,
+)
 from config import settings
 from database import get_db
 from schema import (
+    LoginCredentials,
     PaginatedTodosResponse,
     TodoResponse,
     Token,
@@ -74,11 +80,14 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
 
 
 @router.post('/token', response_model=Token)
-async def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: Annotated[AsyncSession, Depends(get_db)]):
+async def login_for_access_token(
+    credentials: Annotated[LoginCredentials, Depends(login_credentials)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
 
-    result = await db.execute(select(models.User).where(func.lower(models.User.email) == form_data.username.lower()))
+    result = await db.execute(select(models.User).where(func.lower(models.User.email) == credentials.username.lower()))
     user = result.scalars().first()
-    if not user or not verify_password(form_data.password, user.hashed_password): 
+    if not user or not verify_password(credentials.password, user.hashed_password): 
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Incorrect email or password!', headers={'WWW-Authenticate': 'Bearer'})
 
     access_token_expire = timedelta(minutes= settings.access_token_expire_minutes)
@@ -93,7 +102,7 @@ async def get_current_user(current_user: CurrentUser):
 
 
 @router.get('/{user_id}', response_model=UserPublic)
-async def get_user(user_id : int, db: Annotated[AsyncSession, Depends(get_db)]):
+async def get_user(user_id : Annotated[int, Path(ge=1,le=2147483647)], db: Annotated[AsyncSession, Depends(get_db)]):
 
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalars().first()
@@ -147,9 +156,9 @@ async def delete_user(current_user: CurrentUser, db: Annotated[AsyncSession, Dep
 
 @router.get('/{user_id}/todos', response_model=PaginatedTodosResponse)
 async def get_user_todos(
-    user_id: int, 
+    user_id: Annotated[int, Path(ge=1, le=2147483647)], 
     db: Annotated[AsyncSession, Depends(get_db)], 
-    skip: Annotated[int, Query(ge=0)] = 0, 
+    skip: Annotated[int, Query(ge=0, le=2147483647)] = 0, 
     limit: Annotated[int, Query(ge=1, le=25)] = settings.todos_per_page, 
     sort: Annotated[Literal['date', 'priority', 'state'], Query()] = 'date', 
     order: Annotated[Literal['asc', 'desc'], Query()] = 'desc'

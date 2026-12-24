@@ -3,18 +3,41 @@ from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.exceptions import RequestValidationError
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pwdlib import PasswordHash
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import models
 from config import settings
 from database import get_db
+from schema import LoginCredentials
 
 password_hash = PasswordHash.recommended()
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl= '/api/users/token', auto_error=False)
+
+
+async def login_credentials(
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+) -> LoginCredentials:
+    try:
+        return LoginCredentials(
+            username=form_data.username,
+            password=form_data.password,
+        )
+    except ValidationError as error:
+        errors = []
+        for validation_error in error.errors(include_url=False):
+            validation_error = dict(validation_error)
+            validation_error['loc'] = ('body', *validation_error['loc'])
+            ctx = validation_error.get('ctx')
+            if ctx and 'error' in ctx:
+                ctx['error'] = str(ctx['error'])
+            errors.append(validation_error)
+        raise RequestValidationError(errors) from error
 
 
 
@@ -75,11 +98,15 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: An
                 headers= {'WWW-Authenticate': 'Bearer'}
                 )
 
-        try:
-            user_id = int(payload_sub)
-        except (TypeError, ValueError):
+        if (
+            not isinstance(payload_sub, str)
+            or not payload_sub.isascii()
+            or not payload_sub.isdigit()
+            or len(payload_sub) > 10
+        ):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expire token.', headers= {'WWW-Authenticate': 'Bearer'})
-        if isinstance(payload_sub, bool) or not 1 <= user_id <= 2147483647:
+        user_id = int(payload_sub)
+        if payload_sub != str(user_id) or not 1 <= user_id <= 2147483647:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expire token.', headers= {'WWW-Authenticate': 'Bearer'})
 
         result = await db.execute(select(models.User).where(models.User.id == user_id))

@@ -1,16 +1,46 @@
+import unicodedata
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+def has_control_characters(value: str) -> bool:
+    return any(unicodedata.category(character) == 'Cc' for character in value)
 
 
 class UserBase(BaseModel):
     username: str = Field(min_length=3, max_length=25)
     email: EmailStr = Field(max_length=120)
 
+    @field_validator('username')
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        if has_control_characters(value):
+            raise ValueError('Username must not contain control characters.')
+
+        if any(character.isspace() for character in value):
+            raise ValueError(
+                'Username must not contain whitespace.'
+            )
+
+        return value
+
+
 class UserCreate(UserBase): 
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=8, max_length=64)
     birth_date: date
+
+    @field_validator('password')
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if has_control_characters(value):
+            raise ValueError('Password must not contain control characters.')
+
+        if any(character.isspace() for character in value):
+            raise ValueError('Password must not contain whitespace.')
+
+        return value
 
 class UserUpdate(UserBase):
     username: str | None = Field(min_length=3, max_length=25, default=None)
@@ -64,3 +94,18 @@ class Token(BaseModel):
     access_token: str
     token_type: str
 
+
+class LoginCredentials(BaseModel):
+    username: str
+    password: str
+
+    @field_validator('password')
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if has_control_characters(value):
+            raise ValueError('Password must not contain control characters.')
+
+        if any(character.isspace() for character in value):
+            raise ValueError('Password must not contain whitespace.')
+
+        return value

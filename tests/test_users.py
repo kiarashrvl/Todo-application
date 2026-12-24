@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import jwt
 import pytest
@@ -14,6 +14,23 @@ from tests.conftest import (
     create_test_user,
     login_test_user,
 )
+
+
+def encode_test_token(payload: dict, key: str | None = None, algorithm: str | None = None) -> str:
+    return jwt.encode(
+        payload,
+        key or settings.secret_key.get_secret_value(),
+        algorithm=algorithm or settings.algorithm,
+    )
+
+
+def valid_test_claims(subject: str = '999999') -> dict:
+    now = datetime.now(UTC)
+    return {
+        'sub': subject,
+        'iat': now,
+        'exp': now + timedelta(minutes=5),
+    }
 
 
 @pytest.mark.anyio
@@ -143,12 +160,27 @@ async def test_create_user_field_boundaries(client: AsyncClient):
         '/api/users',
         json={
             'username': 'x' * 25,
-            'password': 'p' * 129,
+            'password': 'p' * 64,
             'email': 'max-user@example.com',
             'birth_date': '2000-01-01',
         },
     )
     assert response.status_code == 201
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'too-long-password',
+            'password': 'p' * 65,
+            'email': 'too-long-password@example.com',
+            'birth_date': '2000-01-01',
+        },
+    )
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'password']
+    assert error['type'] == 'string_too_long'
+    assert error['ctx']['max_length'] == 64
 
     response = await client.post(
         '/api/users',
@@ -218,7 +250,7 @@ async def test_create_user_invalid_fields(client: AsyncClient):
         '/api/users',
         json={
             'username': 'invalidUsernameMustBeMoreThan25Character',
-            'password': 'test1234',
+            'password': 'x' * 65,
             'email': 'testuser@example.com',
             'birth_date': '2000-01'
             }
@@ -234,9 +266,12 @@ async def test_create_user_invalid_fields(client: AsyncClient):
     assert set(errors_by_field) == {
         ('body', 'username'),
         ('body', 'birth_date'),
+        ('body', 'password')
     }
     assert errors_by_field[('body', 'username')]['type'] == 'string_too_long'
     assert errors_by_field[('body', 'username')]['ctx']['max_length'] == 25
+    assert errors_by_field[('body', 'password')]['type'] == 'string_too_long'
+    assert errors_by_field[('body', 'password')]['ctx']['max_length'] == 64
     assert errors_by_field[('body', 'birth_date')]['type'].startswith('date')
 
 
@@ -254,6 +289,45 @@ async def test_create_user_unknown_fields(client: AsyncClient):
     )
 
     assert response.status_code == 201
+
+
+@pytest.mark.parametrize(
+    'invalid_input',
+    [
+        ' test',
+        'test ',
+        'test value',
+        '        ',
+        'test\tvalue',
+        'test\nvalue',
+        'test\x00value',
+    ],
+)
+@pytest.mark.anyio
+async def test_create_user_rejects_invalid_username_password_whitespace(
+    client: AsyncClient,
+    invalid_input: str,
+):
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': invalid_input,
+            'password': invalid_input,
+            'email': 'invalid-username@example.com',
+            'birth_date': '2000-01-01',
+        },
+    )
+
+    assert response.status_code == 422
+    errors_by_field = {
+        tuple(error['loc']): error
+        for error in response.json()['detail']
+    }
+
+    assert set(errors_by_field) == {
+        ('body', 'username'),
+        ('body', 'password'),
+    }
 
 
 @pytest.mark.anyio
@@ -289,7 +363,6 @@ async def test_login_success(client: AsyncClient):
 
         }
     )
-
     assert response.status_code == 401
 
 
@@ -352,10 +425,132 @@ async def test_login_invalid_fields(client: AsyncClient):
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ('username', 'password'),
+    [
+        ('', 'validPass123'),
+        ('login-edge@example.com', ''),
+        ('', ''),
+    ],
+)
+async def test_login_rejects_empty_form_values(
+    client: AsyncClient,
+    username: str,
+    password: str,
+):
+    await create_test_user(
+        client,
+        username='loginEdgeUser',
+        email='login-edge@example.com',
+        password='validPass123',
+    )
+
+    response = await client.post(
+        '/api/users/token',
+        data={
+            'username': username,
+            'password': password,
+        },
+    )
+
+    assert response.status_code == 422
+    locations = {
+        tuple(error['loc'])
+        for error in response.json()['detail']
+    }
+    if not username:
+        assert ('body', 'username') in locations
+    if not password:
+        assert ('body', 'password') in locations
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    'password',
+    [
+        'password with whitespace',
+        'password\u00a0whitespace',
+        'password\nwith control',
+        'password\x00with control',
+    ],
+)
+async def test_login_rejects_invalid_password_forms(
+    client: AsyncClient,
+    password: str,
+):
+    await create_test_user(
+        client,
+        username='loginEdgeUser',
+        email='login-edge@example.com',
+        password='validPass123',
+    )
+
+    response = await client.post(
+        '/api/users/token',
+        data={
+            'username': 'login-edge@example.com',
+            'password': password,
+        },
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'password']
+
+
+@pytest.mark.anyio
+async def test_login_overlong_password_remains_credential_error(
+    client: AsyncClient,
+):
+    await create_test_user(
+        client,
+        username='loginEdgeUser',
+        email='login-edge@example.com',
+        password='validPass123',
+    )
+
+    response = await client.post(
+        '/api/users/token',
+        data={
+            'username': 'login-edge@example.com',
+            'password': 'x' * 65,
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()['detail'] == 'Incorrect email or password!'
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ('content_type', 'content'),
+    [
+        ('application/json', '{"username":"login-edge@example.com","password":"validPass123"}'),
+        ('text/plain', 'username=login-edge@example.com&password=validPass123'),
+    ],
+)
+async def test_login_requires_urlencoded_or_multipart_form(
+    client: AsyncClient,
+    content_type: str,
+    content: str,
+):
+    response = await client.post(
+        '/api/users/token',
+        headers={'Content-Type': content_type},
+        content=content,
+    )
+
+    assert response.status_code == 422
+    errors = response.json()['detail']
+    locations = {tuple(error['loc']) for error in errors}
+    assert ('body', 'username') in locations
+    assert ('body', 'password') in locations
+
+
+@pytest.mark.anyio
 async def test_get_current_user_success(client: AsyncClient):
     user = await create_test_user(client)
     token = await login_test_user(client)
-    print(token)
 
     response = await client.get(
         '/api/users/me',
@@ -404,23 +599,6 @@ async def test_get_current_user_unauthenticated_error(client: AsyncClient):
     assert response.json()['detail'] == 'User not found.'
 
 
-def encode_test_token(payload: dict, key: str | None = None, algorithm: str | None = None) -> str:
-    return jwt.encode(
-        payload,
-        key or settings.secret_key.get_secret_value(),
-        algorithm=algorithm or settings.algorithm,
-    )
-
-
-def valid_test_claims(subject: str = '999999') -> dict:
-    now = datetime.now(UTC)
-    return {
-        'sub': subject,
-        'iat': now,
-        'exp': now + timedelta(minutes=5),
-    }
-
-
 @pytest.mark.anyio
 @pytest.mark.parametrize('claim', ['sub', 'exp', 'iat'])
 async def test_get_current_user_rejects_missing_required_claim(client: AsyncClient, claim: str):
@@ -462,11 +640,30 @@ async def test_get_current_user_rejects_expired_wrong_key_and_algorithm(client: 
     'subject',
     [
         'not-an-integer',
+        ' 1',
+        '+1',
+        '-1',
+        '01',
+        '1\n',
         1.5,
-        '9' * 100,
+        True,
+        '9' * 5000,
     ],
 )
-async def test_get_current_user_rejects_invalid_subject_types(client: AsyncClient, subject):
+async def test_get_current_user_rejects_invalid_subject_types(
+    client: AsyncClient,
+    db_session,
+    subject,
+):
+    db_session.add(models.User(
+        id=1,
+        username='SubjectTestUser',
+        email='subject-test@example.com',
+        hashed_password='unused',
+        birth_date=date(2000, 1, 1),
+    ))
+    await db_session.flush()
+
     payload = valid_test_claims()
     payload['sub'] = subject
 
@@ -476,11 +673,9 @@ async def test_get_current_user_rejects_invalid_subject_types(client: AsyncClien
     )
 
     assert response.status_code == 401
-    assert response.json()['detail'] in {
-        'Invalid or expire token.',
-        'User not found.',
-    }
+    assert response.json()['detail'] == 'Invalid or expire token.'
 
+    
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
@@ -874,6 +1069,70 @@ async def test_user_partial_update_integrity_error_is_returned_as_400(
 
 
 @pytest.mark.anyio
+async def test_user_partial_update_unknown_fields(client: AsyncClient):
+    await create_test_user(client)
+    token = await login_test_user(client)
+    headers = auth_header(token)
+
+    response = await client.patch(
+        '/api/users/me',
+        headers= headers,
+        json={
+            'unexpected': 'ignored',
+        }
+
+    )
+
+    assert response.status_code == 200
+    assert 'unexpected' not in response.json()
+
+    response = await client.patch(
+        '/api/users/me',
+        headers= headers,
+        json={
+            'username': 'UnknownUser',
+            'email': 'UnknownUser@example.com',
+            'unexpected': 'ignored',
+        }
+
+    )
+
+    assert response.status_code == 200
+    assert 'unexpected' not in response.json()
+
+
+@pytest.mark.parametrize(
+    'username',
+    [
+        ' user',
+        'user ',
+        'test user',
+        '        ',
+        'test\tuser',
+        'test\nuser',
+        'test\x00user',
+    ],
+)
+@pytest.mark.anyio
+async def test_user_partial_update_rejects_username_whitespace(client: AsyncClient, username: str):
+    await create_test_user(client)
+    token = await login_test_user(client)
+
+    response = await client.patch(
+        '/api/users/me',
+        headers= auth_header(token),
+        json={
+            'username': username
+        }
+    )
+
+    assert response.status_code == 422 
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'username']
+    assert error['type'] == 'value_error'
+
+
+@pytest.mark.anyio
 async def test_delete_user_success(client: AsyncClient, db_session):
     user = await create_test_user(client)
     token = await login_test_user(client)
@@ -951,6 +1210,14 @@ async def test_get_user_non_integer_id(client: AsyncClient):
     [error] = response.json()['detail']
     assert error['msg'] == 'Input should be a valid integer, unable to parse string as an integer'
     assert error['loc'][0] == 'path'
+
+
+@pytest.mark.parametrize('user_id', [0, -1, 2147483648, 99999999999999])
+@pytest.mark.anyio
+async def test_get_user_rejects_out_of_range_id(client: AsyncClient, user_id: int):
+    response = await client.get(f'/api/users/{user_id}')
+
+    assert response.status_code == 422
 
 
 @pytest.mark.anyio
@@ -1075,9 +1342,24 @@ async def test_get_user_todos_invalid_query(client: AsyncClient):
     assert errors_by_query[('query', 'sort')]['ctx'] == {'expected': "'date', 'priority' or 'state'"}
     assert errors_by_query[('query', 'order')]['ctx'] == {'expected': "'asc' or 'desc'"}
 
-    response = await client.get('/api/users/1/todos?limit=26')
+    response = await client.get('/api/users/1/todos?skip=2147483648&limit=26')
 
     assert response.status_code == 422
-    [error] = response.json()['detail']
-    assert error['loc'] == ['query', 'limit']
-    assert error['ctx'] == {'le': 25}
+    errors_by_query = {tuple(error['loc']): error for error in response.json()['detail']}
+
+    assert set(errors_by_query) == {
+        ('query', 'skip'),
+        ('query', 'limit')
+    }
+    assert errors_by_query[('query', 'skip')]['type'] == 'less_than_equal'
+    assert errors_by_query[('query', 'limit')]['type'] == 'less_than_equal'
+    assert errors_by_query[('query', 'skip')]['ctx'] == {'le': 2147483647}
+    assert errors_by_query[('query', 'limit')]['ctx'] == {'le': 25}
+
+
+@pytest.mark.parametrize('user_id', [0, -1, 2147483648, 99999999999999])
+@pytest.mark.anyio
+async def test_get_user_todos_rejects_out_of_range_id(client: AsyncClient, user_id: int):
+    response = await client.get(f'/api/users/{user_id}/todos')
+
+    assert response.status_code == 422
