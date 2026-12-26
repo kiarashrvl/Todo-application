@@ -9,7 +9,7 @@ from config import settings
 SECRET = settings.secret_key.get_secret_value()
 
 
-def valid_claims():
+def valid_claims() -> dict:
     now = datetime.now(UTC)
     return {
         'sub': '1',
@@ -18,7 +18,7 @@ def valid_claims():
     }
 
 
-def encode(payload, key=SECRET, algorithm=None):
+def encode(payload, key=SECRET, algorithm=None) -> str:
     return jwt.encode(
         payload,
         key,

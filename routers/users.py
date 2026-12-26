@@ -1,7 +1,16 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    status,
+)
+from sqlalchemy import delete as sql_delete
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,15 +20,21 @@ import models
 from auth import (
     CurrentUser,
     create_access_token,
+    generate_reset_token,
     hash_password,
+    hash_reset_token,
     login_credentials,
     verify_password,
 )
 from config import settings
 from database import get_db
+from email_utils import send_password_reset_email
 from schema import (
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
     LoginCredentials,
     PaginatedTodosResponse,
+    ResetPasswordRequest,
     TodoResponse,
     Token,
     UserCreate,
@@ -46,18 +61,56 @@ def _integrity_error_detail(error: IntegrityError) -> str:
     return 'Email or username already exist.'
 
 
+async def commit(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+
+
+async def commit_user_write(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except IntegrityError as error:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_integrity_error_detail(error),
+        ) from error
+    except Exception:
+        await db.rollback()
+        raise
+
+
+
 @router.post('', status_code=status.HTTP_201_CREATED, response_model=UserPrivate)
-async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_db)]):
+async def create_user(
+    user: UserCreate, 
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
     
-    result = await db.execute(select(models.User).where(func.lower(models.User.email) == user.email.lower()))
+    result = await db.execute(
+        select(models.User)
+        .where(func.lower(models.User.email) == user.email.lower())
+    )
     existing_email = result.scalars().first()
     if existing_email:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist.')
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail='Email already exist.'
+        )
 
-    result = await db.execute(select(models.User).where(func.lower(models.User.username) == user.username.lower()))
+    result = await db.execute(
+        select(models.User)
+        .where(func.lower(models.User.username) == user.username.lower())
+    )
     existing_user = result.scalars().first()
     if existing_user:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist.')
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail='Username already exist.'
+        )
 
     new_user = models.User(
         username = user.username,
@@ -65,16 +118,10 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
         hashed_password = hash_password(user.password),
         birth_date = user.birth_date,
     )
+
     db.add(new_user)
-    try:
-        await db.commit()
-        await db.refresh(new_user)
-    except IntegrityError as error:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=_integrity_error_detail(error)
-        ) from error
+    await commit_user_write(db)
+    await db.refresh(new_user)
 
     return new_user
 
@@ -85,10 +132,18 @@ async def login_for_access_token(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
 
-    result = await db.execute(select(models.User).where(func.lower(models.User.email) == credentials.username.lower()))
+    result = await db.execute(
+        select(models.User)
+        .where(func.lower(models.User.email) == credentials.username.lower())
+    )
     user = result.scalars().first()
+
     if not user or not verify_password(credentials.password, user.hashed_password): 
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Incorrect email or password!', headers={'WWW-Authenticate': 'Bearer'})
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, 
+                detail='Incorrect email or password!', 
+                headers={'WWW-Authenticate': 'Bearer'}
+            )
 
     access_token_expire = timedelta(minutes= settings.access_token_expire_minutes)
     access_token = create_access_token(data= {'sub': str(user.id)}, expire_delta= access_token_expire)
@@ -101,6 +156,141 @@ async def get_current_user(current_user: CurrentUser):
     return current_user
 
 
+@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+async def forgot_password(
+    request_data: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
+    result = await db.execute(
+        select(models.User)
+        .where(func.lower(models.User.email) == request_data.email.lower())
+    )
+    user = result.scalars().first()
+
+    if user:
+        await db.execute(
+            sql_delete(models.PasswordResetToken)
+            .where(models.PasswordResetToken.user_id == user.id)
+        )
+
+        token = generate_reset_token()
+        token_hash = hash_reset_token(token)
+        expires_at = datetime.now(UTC) + timedelta(minutes=settings.reset_token_expire_minutes)
+
+        reset_token = models.PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at
+        )
+        db.add(reset_token)
+        try:
+            await commit(db)
+        except IntegrityError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Could not create password reset request.",
+            ) from error
+
+        background_tasks.add_task(
+            send_password_reset_email,
+            to_email=user.email,
+            username=user.username,
+            token=token
+        )
+
+    return {
+        "message": "If an account exists with this email, you will receive password reset instructions."
+    }
+
+
+@router.post("/reset-password", status_code=status.HTTP_200_OK)
+async def reset_password(
+    request_data: ResetPasswordRequest,
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
+    token_hash = hash_reset_token(request_data.token)
+
+    result = await db.execute(
+        select(models.PasswordResetToken)
+        .where(models.PasswordResetToken.token_hash == token_hash)
+    )
+    reset_token = result.scalars().first()
+
+    if not reset_token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token"
+        )
+
+    if reset_token.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
+        await db.delete(reset_token)
+        await commit(db)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token"
+        )
+
+    result = await db.execute(
+        select(models.User)
+        .where(models.User.id == reset_token.user_id)
+    )
+    user = result.scalars().first()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token"
+        )
+
+    user.hashed_password = hash_password(request_data.new_password)
+
+    await db.execute(
+        sql_delete(models.PasswordResetToken)
+        .where(models.PasswordResetToken.user_id == user.id)
+    )
+
+    try:
+        await commit(db)
+    except IntegrityError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not reset password.",
+        ) from error
+    return {
+        "message": "Password reset successfully. You can now log in with your new password.",
+    }
+
+
+@router.patch("/me/password", status_code=status.HTTP_200_OK)
+async def change_password(
+    password_data: ChangePasswordRequest,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
+    if not verify_password(password_data.current_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect"
+        )
+
+    current_user.hashed_password = hash_password(password_data.new_password)
+
+    await db.execute(
+        sql_delete(models.PasswordResetToken)
+        .where(models.PasswordResetToken.user_id == current_user.id)
+    )
+
+    try:
+        await commit(db)
+    except IntegrityError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not change password.",
+        ) from error
+    return {"message": "Password changed successfully"}
+
+    
 @router.get('/{user_id}', response_model=UserPublic)
 async def get_user(user_id : Annotated[int, Path(ge=1,le=2147483647)], db: Annotated[AsyncSession, Depends(get_db)]):
 
@@ -136,22 +326,16 @@ async def user_partial_update(edited_user: UserUpdate, current_user: CurrentUser
     if edited_user.birth_date is not None:
         user.birth_date = edited_user.birth_date
 
-    try:
-        await db.commit()
-        await db.refresh(user)
-    except IntegrityError as error:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=_integrity_error_detail(error)
-        ) from error
+    await commit_user_write(db)
+    await db.refresh(user)
+
     return user
 
 
 @router.delete('/me', status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     await db.delete(current_user)
-    await db.commit()
+    await commit(db)
 
 
 @router.get('/{user_id}/todos', response_model=PaginatedTodosResponse)
