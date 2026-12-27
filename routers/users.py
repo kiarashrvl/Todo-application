@@ -50,7 +50,7 @@ def _integrity_error_detail(error: IntegrityError) -> str:
     constraint = getattr(
         getattr(error.orig, 'diag', None),
         'constraint_name',
-        '',
+        ''
     ) or ''
     error_text = f"{constraint} {error.orig}".lower()
 
@@ -75,8 +75,8 @@ async def commit_user_write(db: AsyncSession) -> None:
     except IntegrityError as error:
         await db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=_integrity_error_detail(error),
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_integrity_error_detail(error)
         ) from error
     except Exception:
         await db.rollback()
@@ -116,7 +116,7 @@ async def create_user(
         username = user.username,
         email = user.email.lower(),
         hashed_password = hash_password(user.password),
-        birth_date = user.birth_date,
+        birth_date = user.birth_date
     )
 
     db.add(new_user)
@@ -129,7 +129,7 @@ async def create_user(
 @router.post('/token', response_model=Token)
 async def login_for_access_token(
     credentials: Annotated[LoginCredentials, Depends(login_credentials)],
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db)]
 ):
 
     result = await db.execute(
@@ -183,7 +183,9 @@ async def forgot_password(
             token_hash=token_hash,
             expires_at=expires_at
         )
+
         db.add(reset_token)
+
         try:
             await commit(db)
         except IntegrityError as error:
@@ -220,15 +222,23 @@ async def reset_password(
     if not reset_token:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired reset token"
+            detail="Invalid or expired reset token."
         )
 
-    if reset_token.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
+    expires_at = reset_token.expires_at
+
+    if expires_at.tzinfo is None:
+        # Only for legacy/SQLite-naive values; explicitly assume stored UTC.
+        expires_at = expires_at.replace(tzinfo=UTC)
+    else:
+        expires_at = expires_at.astimezone(UTC)
+
+    if expires_at < datetime.now(UTC):
         await db.delete(reset_token)
         await commit(db)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired reset token"
+            detail="Invalid or expired reset token."
         )
 
     result = await db.execute(
@@ -240,7 +250,7 @@ async def reset_password(
     if not user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired reset token"
+            detail="Invalid or expired reset token."
         )
 
     user.hashed_password = hash_password(request_data.new_password)
@@ -255,10 +265,11 @@ async def reset_password(
     except IntegrityError as error:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Could not reset password.",
+            detail="Could not reset password."
         ) from error
+    
     return {
-        "message": "Password reset successfully. You can now log in with your new password.",
+        "message": "Password reset successfully. You can now log in with your new password."
     }
 
 
@@ -271,7 +282,7 @@ async def change_password(
     if not verify_password(password_data.current_password, current_user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Current password is incorrect"
+            detail="Current password is incorrect."
         )
 
     current_user.hashed_password = hash_password(password_data.new_password)
@@ -286,38 +297,64 @@ async def change_password(
     except IntegrityError as error:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Could not change password.",
+            detail="Could not change password."
         ) from error
+    
     return {"message": "Password changed successfully"}
 
     
 @router.get('/{user_id}', response_model=UserPublic)
-async def get_user(user_id : Annotated[int, Path(ge=1,le=2147483647)], db: Annotated[AsyncSession, Depends(get_db)]):
-
-    result = await db.execute(select(models.User).where(models.User.id == user_id))
+async def get_user(
+    user_id : Annotated[int, Path(ge=1,le=2147483647)], 
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
+    result = await db.execute(
+        select(models.User)
+        .where(models.User.id == user_id)
+    )
     user = result.scalars().first()
     if user: 
         return user
     
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found.')
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, 
+        detail='User not found.'
+    )
 
     
 @router.patch('/me', response_model=UserPrivate)
-async def user_partial_update(edited_user: UserUpdate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
-
+async def user_partial_update(
+    edited_user: UserUpdate, 
+    current_user: CurrentUser, 
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
     user = current_user
 
     if edited_user.username is not None and user.username.lower() != edited_user.username.lower():
-        result = await db.execute(select(models.User).where(func.lower(models.User.username) == edited_user.username.lower()))
+        result = await db.execute(
+            select(models.User)
+            .where(func.lower(models.User.username) == edited_user.username.lower())
+        )
         existing_username = result.scalars().first()
+
         if existing_username:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Username already exist.')
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail='Username already exist.'
+            )
 
     if edited_user.email is not None and user.email.lower() != edited_user.email.lower():
-        result = await db.execute(select(models.User).where(func.lower(models.User.email) == edited_user.email.lower()))
+        result = await db.execute(
+            select(models.User)
+            .where(func.lower(models.User.email) == edited_user.email.lower())
+        )
         existing_email = result.scalars().first()
+
         if existing_email:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already exist.')
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail='Email already exist.'
+            )
 
     if edited_user.username is not None:
         user.username = edited_user.username
@@ -333,7 +370,10 @@ async def user_partial_update(edited_user: UserUpdate, current_user: CurrentUser
 
 
 @router.delete('/me', status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+async def delete_user(
+    current_user: CurrentUser, 
+    db: Annotated[AsyncSession, Depends(get_db)]
+):
     await db.delete(current_user)
     await commit(db)
 
@@ -348,12 +388,23 @@ async def get_user_todos(
     order: Annotated[Literal['asc', 'desc'], Query()] = 'desc'
 ):
 
-    result = await db.execute(select(models.User).where(models.User.id == user_id))
+    result = await db.execute(
+        select(models.User)
+        .where(models.User.id == user_id)
+    )
     user = result.scalars().first()
-    if not user: 
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found.')
 
-    count_result = await db.execute(select(func.count()).select_from(models.Todo).where(models.Todo.user_id == user_id))
+    if not user: 
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, 
+            detail='User not found.'
+        )
+
+    count_result = await db.execute(
+        select(func.count())
+        .select_from(models.Todo)
+        .where(models.Todo.user_id == user_id)
+    )
     total = count_result.scalar() or 0
 
     sort_methods = {

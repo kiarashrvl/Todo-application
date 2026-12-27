@@ -23,15 +23,21 @@ async def send_email(
     if html_content:
         message.add_alternative(html_content, subtype='html')
 
-
-    await aiosmtplib.send(
-        message,
-        hostname= settings.mail_server,
-        port= settings.mail_port,
-        username= settings.mail_username if settings.mail_username else None,
-        password= settings.mail_password.get_secret_value() or None,
-        start_tls= settings.mail_use_tls
-    )
+    try :
+        await aiosmtplib.send(
+            message,
+            hostname= settings.mail_server,
+            port= settings.mail_port,
+            username= settings.mail_username if settings.mail_username else None,
+            password= settings.mail_password.get_secret_value() or None,
+            start_tls= settings.mail_use_tls
+        )
+    except aiosmtplib.SMTPException as exc:
+        # Provider/SMTP protocol failure
+        raise RuntimeError(f"SMTP error: {exc}") from exc
+    except (TimeoutError, ConnectionError, OSError) as exc:
+        # DNS, network, or connection failure
+        raise RuntimeError(f"Could not connect to SMTP server: {exc}") from exc
 
 
 async def send_password_reset_email(to_email: str, username: str, token: str) -> None:

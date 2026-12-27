@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import AsyncMock, patch
 
 import jwt
 import pytest
@@ -6,7 +7,9 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+import email_utils
 import models
+from auth import hash_reset_token, verify_password
 from config import settings
 from tests.conftest import (
     auth_header,
@@ -109,7 +112,7 @@ async def test_create_user_existing_email_username(client: AsyncClient):
 
 
 @pytest.mark.anyio
-async def test_create_user_integrity_error_is_returned_as_400(
+async def test_create_user_integrity_error_is_returned_as_409(
     client: AsyncClient,
     db_session,
     monkeypatch,
@@ -136,7 +139,7 @@ async def test_create_user_integrity_error_is_returned_as_400(
         },
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 409
     assert 'email' in response.json()['detail'].lower()
 
 
@@ -621,8 +624,8 @@ async def test_get_current_user_rejects_expired_wrong_key_and_algorithm(client: 
 
     tokens = [
         encode_test_token(expired_claims),
-        encode_test_token(valid_test_claims(), key='wrong-secret'),
-        encode_test_token(valid_test_claims(), algorithm='HS512'),
+        encode_test_token(valid_test_claims(), key='w' * 64),
+        encode_test_token(valid_test_claims(), key='h' * 64, algorithm='HS512'),
     ]
 
     for token in tokens:
@@ -698,6 +701,302 @@ async def test_get_current_user_rejects_malformed_authorization(
 
     assert response.status_code == 401
 
+
+@pytest.mark.anyio
+async def test_send_email(monkeypatch):
+    smtp_send = AsyncMock()
+    monkeypatch.setattr(email_utils.aiosmtplib, 'send', smtp_send)
+
+    await email_utils.send_email(
+        to_email='person@example.com',
+        subject='Test subject',
+        plain_text='Test body',
+        html_content='<p>Test body</p>',
+    )
+
+    smtp_send.assert_awaited_once()
+    message = smtp_send.await_args.args[0]
+    kwargs = smtp_send.await_args.kwargs
+
+    assert str(message['to']) == 'person@example.com'
+    assert str(message['subject']) == 'Test subject'
+    assert message['from'] is not None
+    assert kwargs['hostname'] == email_utils.settings.mail_server
+    assert kwargs['port'] == email_utils.settings.mail_port
+
+
+@pytest.mark.anyio
+async def test_forgot_password_sends_email(client: AsyncClient):
+        
+    response = await client.post(
+        '/api/users/forgot-password',
+        json={'email': 'notExistingEmail@example.com'}
+    )
+    assert response.status_code == 202
+
+    user = await create_test_user(client)
+
+    with patch(
+        "routers.users.send_password_reset_email",
+        new_callable=AsyncMock,
+    ) as mock_send:
+        response = await client.post(
+            "/api/users/forgot-password",
+            json={"email": user['email']},
+        )
+
+        assert response.status_code == 202
+        mock_send.assert_awaited_once()
+        call_kwargs = mock_send.call_args.kwargs
+        assert call_kwargs["to_email"] == user['email']
+        assert call_kwargs["username"] == user['username']
+        assert "token" in call_kwargs
+
+
+@pytest.mark.anyio
+async def test_forgot_password_integrity_error(
+    client: AsyncClient,
+    db_session,
+    monkeypatch,
+):
+    user = await create_test_user(client)
+
+    async def fail_commit():
+        raise IntegrityError(
+            'INSERT',
+            {},
+            Exception(
+                'duplicate key value violates unique constraint '
+                '"password_reset_tokens_token_hash_key"'
+            ),
+        )
+
+    monkeypatch.setattr(db_session, 'commit', fail_commit)
+
+    response = await client.post(
+        '/api/users/forgot-password',
+        json={'email': user['email']},
+    )
+
+    assert response.status_code == 500
+    assert response.json()['detail'] == 'Could not create password reset request.'
+
+
+@pytest.mark.anyio
+async def test_reset_password_success(client: AsyncClient, db_session):
+    user = await create_test_user(client)
+    token = "test-reset-token"
+
+    db_session.add(
+        models.PasswordResetToken(
+            user_id=user["id"],
+            token_hash=hash_reset_token(token),
+            expires_at=datetime.now(UTC) + timedelta(minutes=30),
+        )
+    )
+    await db_session.commit()
+
+    response = await client.post(
+        "/api/users/reset-password",
+        json={"token": token, "new_password": "newpassword123"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "message": "Password reset successfully. You can now log in with your new password."
+    }
+
+    response = await client.post(
+        "/api/users/reset-password",
+        json={"token": token, "new_password": "newpassword123"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == 'Invalid or expired reset token.'
+
+    result = await db_session.execute(
+        select(models.User).where(models.User.id == user["id"])
+    )
+    reset_user = result.scalars().first()
+    assert reset_user is not None
+    assert verify_password("newpassword123", reset_user.hashed_password)
+
+    result = await db_session.execute(
+        select(models.PasswordResetToken).where(models.PasswordResetToken.user_id == user['id'])
+    )
+    reset_token = result.scalars().first()
+    assert reset_token is None
+
+    old_login = await client.post(
+        "/api/users/token",
+        data={"username": user["email"], "password": "testpass123"},
+    )
+    new_login = await client.post(
+        "/api/users/token",
+        data={"username": user["email"], "password": "newpassword123"},
+    )
+    assert old_login.status_code == 401
+    assert new_login.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_reset_password_invalid_token(client: AsyncClient):
+    response = await client.post(
+        "/api/users/reset-password",
+        json={"token": "invalid-token", "new_password": "newpassword123"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid or expired reset token."
+
+
+@pytest.mark.anyio
+async def test_reset_password_expired_token(client: AsyncClient, db_session):
+    user = await create_test_user(client)
+    token = "expired-reset-token"
+
+    db_session.add(
+        models.PasswordResetToken(
+            user_id=user["id"],
+            token_hash=hash_reset_token(token),
+            expires_at=datetime.now(UTC) - timedelta(minutes=1),
+        )
+    )
+    await db_session.commit()
+
+    response = await client.post(
+        "/api/users/reset-password",
+        json={"token": token, "new_password": "newpassword123"},
+    ) 
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid or expired reset token."
+
+
+@pytest.mark.anyio
+async def test_reset_password_multiple_request(client: AsyncClient, db_session):
+    user = await create_test_user(client)
+
+    with patch(
+        'routers.users.send_password_reset_email',
+        new_callable=AsyncMock
+    ) as mock_send:
+        first_response = await client.post(
+            '/api/users/forgot-password',
+            json={'email': user['email']}
+        )
+        second_response = await client.post(
+            '/api/users/forgot-password',
+            json={'email': user['email']}
+        )
+
+    assert first_response.status_code == 202
+    assert second_response.status_code == 202
+    assert mock_send.await_count == 2
+
+    first_token = mock_send.await_args_list[0].kwargs["token"]
+    second_token = mock_send.await_args_list[1].kwargs["token"]
+
+    result = await db_session.execute(
+        select(models.PasswordResetToken).where(
+            models.PasswordResetToken.user_id == user["id"]
+        )
+    )
+    tokens = result.scalars().all()
+
+    assert len(tokens) == 1
+    assert tokens[0].token_hash == hash_reset_token(second_token)
+    assert tokens[0].token_hash != hash_reset_token(first_token)
+
+    old_reset = await client.post(
+        "/api/users/reset-password",
+        json={"token": first_token, "new_password": "replacement123"},
+    )
+    assert old_reset.status_code == 400
+
+    new_reset = await client.post(
+        "/api/users/reset-password",
+        json={"token": second_token, "new_password": "replacement123"},
+    )
+    assert new_reset.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_reset_password_deleted_user(client: AsyncClient, db_session):
+    user = await create_test_user(client)
+    token = await login_test_user(client)
+
+    with patch(
+        'routers.users.send_password_reset_email',
+        new_callable= AsyncMock
+    ) as mock_send:
+        response = await client.post(
+            '/api/users/forgot-password',
+            json= {'email': user['email']}
+        )
+
+    assert response.status_code == 202
+
+    mock_send.assert_awaited_once()
+    reset_token = mock_send.await_args.kwargs["token"]
+
+    response = await client.delete(
+        '/api/users/me',
+        headers= auth_header(token)
+    )
+    assert response.status_code == 204
+
+    old_reset = await client.post(
+        "/api/users/reset-password",
+        json={"token": reset_token, "new_password": "replacement123"},
+    )
+    assert old_reset.status_code == 400
+
+
+async def test_change_password_success(client: AsyncClient):
+    user = await create_test_user(client)
+    token = await login_test_user(client)
+
+    response = await client.patch(
+        "/api/users/me/password",
+        headers=auth_header(token),
+        json={
+            "current_password": "testpass123",
+            "new_password": "changedpassword123",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"message": "Password changed successfully"}
+
+    old_login = await client.post(
+        "/api/users/token",
+        data={"username": user["email"], "password": "testpass123"},
+    )
+    new_login = await client.post(
+        "/api/users/token",
+        data={"username": user["email"], "password": "changedpassword123"},
+    )
+    assert old_login.status_code == 401
+    assert new_login.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_change_password_wrong_current_password(client: AsyncClient):
+    await create_test_user(client)
+    token = await login_test_user(client)
+
+    response = await client.patch(
+        "/api/users/me/password",
+        headers=auth_header(token),
+        json={
+            "current_password": "wrongpassword",
+            "new_password": "changedpassword123",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Current password is incorrect."
 
 @pytest.mark.anyio
 async def test_user_partial_update_success(client: AsyncClient):
@@ -1012,7 +1311,7 @@ async def test_user_partial_update_unauthenticated_error(client: AsyncClient):
 
 
 @pytest.mark.anyio
-async def test_user_partial_update_integrity_error_is_returned_as_400(
+async def test_user_partial_update_integrity_error_is_returned_as_409(
     client: AsyncClient,
     db_session,
     monkeypatch,
@@ -1047,7 +1346,7 @@ async def test_user_partial_update_integrity_error_is_returned_as_400(
         },
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 409
     assert 'username' in response.json()['detail'].lower()
 
     await db_session.refresh(in_memory_user)
@@ -1158,6 +1457,10 @@ async def test_delete_user_success(client: AsyncClient, db_session):
     )
     assert result.scalars().all() == []
 
+    result = await db_session.execute(
+        select(models.Todo).where(models.PasswordResetToken.user_id == user['id'])
+    )
+    assert result.scalars().all() == []
 
 @pytest.mark.anyio
 async def test_delete_user_auth_error(client: AsyncClient):
