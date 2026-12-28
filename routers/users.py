@@ -146,7 +146,12 @@ async def login_for_access_token(
             )
 
     access_token_expire = timedelta(minutes= settings.access_token_expire_minutes)
-    access_token = create_access_token(data= {'sub': str(user.id)}, expire_delta= access_token_expire)
+    access_token = create_access_token(
+        data= {
+            'sub': str(user.id),
+            'token_version': user.token_version
+        }, 
+        expire_delta= access_token_expire)
     return Token(access_token= access_token, token_type='Bearer')
 
 
@@ -233,7 +238,7 @@ async def reset_password(
     else:
         expires_at = expires_at.astimezone(UTC)
 
-    if expires_at < datetime.now(UTC):
+    if expires_at <= datetime.now(UTC):
         await db.delete(reset_token)
         await commit(db)
         raise HTTPException(
@@ -254,6 +259,7 @@ async def reset_password(
         )
 
     user.hashed_password = hash_password(request_data.new_password)
+    user.token_version +=1
 
     await db.execute(
         sql_delete(models.PasswordResetToken)
@@ -285,7 +291,14 @@ async def change_password(
             detail="Current password is incorrect."
         )
 
+    if verify_password(password_data.new_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a different password from previous one."
+        )
+    
     current_user.hashed_password = hash_password(password_data.new_password)
+    current_user.token_version += 1
 
     await db.execute(
         sql_delete(models.PasswordResetToken)
@@ -419,7 +432,7 @@ async def get_user_todos(
         select(models.Todo)
         .options(selectinload(models.Todo.author))
         .where(models.Todo.user_id == user_id)
-        .order_by(sort_expression)
+        .order_by(sort_expression, models.Todo.id.asc())
         .offset(skip)
         .limit(limit)
     )

@@ -16,6 +16,12 @@ class User(Base):
     email : Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
     hashed_password : Mapped[str] = mapped_column(String(200), nullable=False)
     birth_date : Mapped[date] = mapped_column(Date, nullable=False)
+    token_version : Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default="1",
+    )
 
     todos : Mapped[list[Todo]] = relationship(
         back_populates='author', 

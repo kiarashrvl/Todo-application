@@ -77,17 +77,20 @@ def create_access_token(data: dict, expire_delta: timedelta | None = None) -> st
     )
     return encoded_jwt
 
-def verify_access_token(token: str) -> str | None:
+def verify_access_token(token: str) -> dict[str, object] | None:
     try: 
         payload = jwt.decode(token, 
                              settings.secret_key.get_secret_value(),
                              algorithms= settings.algorithm,
-                             options= {'require': ['sub', 'exp', 'iat']}
+                             options= {'require': ['sub', 'exp', 'iat', 'token_version']}
                             )
     except jwt.InvalidTokenError:
         return None
     else:
-        return payload.get('sub')
+        return {
+            'sub': payload.get('sub'),
+            'token_version': payload.get('token_version')
+        }
 
 
 async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotated[AsyncSession, Depends(get_db)]) -> models.User:
@@ -99,13 +102,14 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: An
                 headers={"WWW-Authenticate": "Bearer"},
                 )
 
-        payload_sub = verify_access_token(token)
-        if payload_sub is None:
+        payload = verify_access_token(token)
+        if payload is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, 
                 detail='Invalid or expire token.', 
                 headers= {'WWW-Authenticate': 'Bearer'}
                 )
+        payload_sub = payload['sub']
 
         if (
             not isinstance(payload_sub, str)
@@ -122,6 +126,18 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: An
         user = result.scalars().first()
         if not user:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail='User not found.',headers={'WWW-Authenticate': 'Bearer'})
+
+        token_version = payload['token_version']
+        if (
+            not isinstance(token_version, int)
+            or isinstance(token_version, bool)
+            or token_version != user.token_version
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expire token.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
         return user
 

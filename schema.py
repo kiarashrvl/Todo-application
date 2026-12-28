@@ -9,6 +9,16 @@ def has_control_characters(value: str) -> bool:
     return any(unicodedata.category(character) == 'Cc' for character in value)
 
 
+def validate_password_characters(value: str) -> str:
+    if has_control_characters(value):
+        raise ValueError('Password must not contain control characters.')
+
+    if any(character.isspace() for character in value):
+        raise ValueError('Password must not contain whitespace.')
+
+    return value
+
+
 class UserBase(BaseModel):
     username: str = Field(min_length=3, max_length=25)
     email: EmailStr = Field(max_length=120)
@@ -34,13 +44,7 @@ class UserCreate(UserBase):
     @field_validator('password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if has_control_characters(value):
-            raise ValueError('Password must not contain control characters.')
-
-        if any(character.isspace() for character in value):
-            raise ValueError('Password must not contain whitespace.')
-
-        return value
+        return validate_password_characters(value)
 
 class UserUpdate(UserBase):
     username: str | None = Field(min_length=3, max_length=25, default=None)
@@ -102,13 +106,7 @@ class LoginCredentials(BaseModel):
     @field_validator('password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if has_control_characters(value):
-            raise ValueError('Password must not contain control characters.')
-
-        if any(character.isspace() for character in value):
-            raise ValueError('Password must not contain whitespace.')
-
-        return value
+        return validate_password_characters(value)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -122,27 +120,15 @@ class ResetPasswordRequest(BaseModel):
     @field_validator('new_password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if has_control_characters(value):
-            raise ValueError('Password must not contain control characters.')
-
-        if any(character.isspace() for character in value):
-            raise ValueError('Password must not contain whitespace.')
-
-        return value
+        return validate_password_characters(value)
 
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(min_length=8, max_length=64)
     new_password: str = Field(min_length=8, max_length=64)
 
-    @field_validator('new_password')
+    @field_validator('current_password', 'new_password')
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if has_control_characters(value):
-            raise ValueError('Password must not contain control characters.')
-
-        if any(character.isspace() for character in value):
-            raise ValueError('Password must not contain whitespace.')
-
-        return value
+        return validate_password_characters(value)

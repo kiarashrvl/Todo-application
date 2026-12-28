@@ -33,6 +33,7 @@ def valid_test_claims(subject: str = '999999') -> dict:
         'sub': subject,
         'iat': now,
         'exp': now + timedelta(minutes=5),
+        'token_version': 1,
     }
 
 
@@ -603,7 +604,7 @@ async def test_get_current_user_unauthenticated_error(client: AsyncClient):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize('claim', ['sub', 'exp', 'iat'])
+@pytest.mark.parametrize('claim', ['sub', 'exp', 'iat', 'token_version'])
 async def test_get_current_user_rejects_missing_required_claim(client: AsyncClient, claim: str):
     payload = valid_test_claims()
     del payload[claim]
@@ -726,13 +727,10 @@ async def test_send_email(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_forgot_password_sends_email(client: AsyncClient):
-        
-    response = await client.post(
-        '/api/users/forgot-password',
-        json={'email': 'notExistingEmail@example.com'}
-    )
-    assert response.status_code == 202
+async def test_forgot_password_sends_email(client: AsyncClient, db_session):
+    response_message = {
+        "message": "If an account exists with this email, you will receive password reset instructions."
+    }
 
     user = await create_test_user(client)
 
@@ -740,17 +738,41 @@ async def test_forgot_password_sends_email(client: AsyncClient):
         "routers.users.send_password_reset_email",
         new_callable=AsyncMock,
     ) as mock_send:
+        unknown_response = await client.post(
+            '/api/users/forgot-password',
+            json={'email': 'notExistingEmail@example.com'},
+        )
+
+        assert unknown_response.status_code == 202
+        assert unknown_response.json() == response_message
+        mock_send.assert_not_awaited()
+
         response = await client.post(
             "/api/users/forgot-password",
-            json={"email": user['email']},
+            json={"email": user['email'].swapcase()},
         )
 
         assert response.status_code == 202
+        assert response.json() == response_message
+        assert response.json() == unknown_response.json()
         mock_send.assert_awaited_once()
         call_kwargs = mock_send.call_args.kwargs
         assert call_kwargs["to_email"] == user['email']
         assert call_kwargs["username"] == user['username']
         assert "token" in call_kwargs
+
+    plaintext_token = call_kwargs['token']
+
+    result = await db_session.execute(
+        select(models.PasswordResetToken)
+        .where(models.PasswordResetToken.user_id == user['id'])
+    )
+    reset_token = result.scalars().first()
+
+    assert reset_token is not None
+    assert reset_token.token_hash == hash_reset_token(plaintext_token)
+    assert reset_token.token_hash != plaintext_token
+    assert len(reset_token.token_hash) == 64
 
 
 @pytest.mark.anyio
@@ -785,16 +807,21 @@ async def test_forgot_password_integrity_error(
 @pytest.mark.anyio
 async def test_reset_password_success(client: AsyncClient, db_session):
     user = await create_test_user(client)
-    token = "test-reset-token"
 
-    db_session.add(
-        models.PasswordResetToken(
-            user_id=user["id"],
-            token_hash=hash_reset_token(token),
-            expires_at=datetime.now(UTC) + timedelta(minutes=30),
+    with patch(
+        'routers.users.send_password_reset_email',
+        new_callable= AsyncMock
+    ) as mock_send:
+        forgot_response = await client.post(
+            '/api/users/forgot-password',
+            json={'email': user['email']}
         )
-    )
-    await db_session.commit()
+        mock_send.assert_awaited_once()
+
+    assert forgot_response.status_code == 202
+    token = mock_send.await_args.kwargs['token']
+    assert isinstance(token, str)
+    assert token
 
     response = await client.post(
         "/api/users/reset-password",
@@ -827,16 +854,16 @@ async def test_reset_password_success(client: AsyncClient, db_session):
     reset_token = result.scalars().first()
     assert reset_token is None
 
-    old_login = await client.post(
+    old_login_response = await client.post(
         "/api/users/token",
         data={"username": user["email"], "password": "testpass123"},
     )
-    new_login = await client.post(
+    new_login_response = await client.post(
         "/api/users/token",
         data={"username": user["email"], "password": "newpassword123"},
     )
-    assert old_login.status_code == 401
-    assert new_login.status_code == 200
+    assert old_login_response.status_code == 401
+    assert new_login_response.status_code == 200
 
 
 @pytest.mark.anyio
@@ -871,6 +898,87 @@ async def test_reset_password_expired_token(client: AsyncClient, db_session):
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid or expired reset token."
+
+    reset_result = await db_session.execute(select(models.PasswordResetToken).where(models.PasswordResetToken.user_id == user['id']))
+    db_reset_token = reset_result.scalars().first()
+
+    assert db_reset_token is None
+
+    user_result = await db_session.execute(
+        select(models.User).where(models.User.id == user['id'])
+    )
+    unchanged_user = user_result.scalars().first()
+    assert unchanged_user is not None
+    assert verify_password('testpass123', unchanged_user.hashed_password)
+    assert not verify_password('newpassword123', unchanged_user.hashed_password)
+    assert unchanged_user.token_version == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ('expiry_offset', 'expected_status'),
+    [
+        (timedelta(seconds=1), 200),
+        (timedelta(0), 400),
+        (timedelta(seconds=-1), 400),
+    ],
+)
+async def test_reset_password_expiry_boundaries(
+    client: AsyncClient,
+    db_session,
+    monkeypatch,
+    expiry_offset: timedelta,
+    expected_status: int,
+):
+    user = await create_test_user(client)
+    token = f'expiry-boundary-{expiry_offset.total_seconds()}'
+    frozen_now = datetime.now(UTC)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return frozen_now.replace(tzinfo=None)
+            return frozen_now
+
+    monkeypatch.setattr('routers.users.datetime', FrozenDateTime)
+
+    db_session.add(
+        models.PasswordResetToken(
+            user_id=user['id'],
+            token_hash=hash_reset_token(token),
+            expires_at=frozen_now + expiry_offset,
+        )
+    )
+    await db_session.commit()
+
+    response = await client.post(
+        '/api/users/reset-password',
+        json={'token': token, 'new_password': 'boundarypass123'},
+    )
+
+    assert response.status_code == expected_status
+
+    user_result = await db_session.execute(
+        select(models.User).where(models.User.id == user['id'])
+    )
+    updated_user = user_result.scalars().first()
+    assert updated_user is not None
+
+    reset_result = await db_session.execute(
+        select(models.PasswordResetToken).where(
+            models.PasswordResetToken.user_id == user['id']
+        )
+    )
+
+    if expected_status == 200:
+        assert verify_password('boundarypass123', updated_user.hashed_password)
+        assert updated_user.token_version == 2
+        assert reset_result.scalars().first() is None
+    else:
+        assert verify_password('testpass123', updated_user.hashed_password)
+        assert updated_user.token_version == 1
+        assert reset_result.scalars().first() is None
 
 
 @pytest.mark.anyio
@@ -940,11 +1048,11 @@ async def test_reset_password_deleted_user(client: AsyncClient, db_session):
     mock_send.assert_awaited_once()
     reset_token = mock_send.await_args.kwargs["token"]
 
-    response = await client.delete(
+    delete_response = await client.delete(
         '/api/users/me',
         headers= auth_header(token)
     )
-    assert response.status_code == 204
+    assert delete_response.status_code == 204
 
     old_reset = await client.post(
         "/api/users/reset-password",
@@ -953,9 +1061,174 @@ async def test_reset_password_deleted_user(client: AsyncClient, db_session):
     assert old_reset.status_code == 400
 
 
+@pytest.mark.parametrize(
+        'password',
+        [
+            '        ',
+            '  pass  ',
+            'new  pass',
+            'new\npass',
+            'new\tpass',
+            'new\x00pass'
+        ]
+)
+@pytest.mark.anyio
+async def test_reset_password_whitespace_control_characters(client: AsyncClient, password: str):
+    response = await client.post(
+        '/api/users/reset-password',
+        json={
+            'token': 'test token',
+            'new_password': password
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'new_password']
+
+
+@pytest.mark.anyio
+async def test_reset_password_invalid_fields(client: AsyncClient):
+    response = await client.post(
+        '/api/users/reset-password',
+        json={
+            'token': 'test token',
+            'new_password': 'lt3chr'
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'new_password']
+    assert error['ctx'] == {'min_length': 8}
+
+    response = await client.post(
+        '/api/users/reset-password',
+        json={
+            'token': 'test token',
+            'new_password': 'x' * 65
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'new_password']
+    assert error['ctx'] == {'max_length': 64}
+
+
+@pytest.mark.anyio
+async def test_reset_password_missing_fields(client: AsyncClient):
+    response = await client.post(
+        '/api/users/reset-password',
+        json={}
+    )
+
+    assert response.status_code == 422
+    errors = {tuple(error['loc']): error for error in response.json()['detail']}
+    assert set(errors) == {
+        ('body', 'new_password'),
+        ('body', 'token')
+    }
+    assert errors[('body', 'new_password')]['type'] == 'missing'
+    assert errors[('body', 'new_password')]['msg'] == 'Field required'
+    assert errors[('body', 'token')]['type'] == 'missing'
+    assert errors[('body', 'token')]['msg'] == 'Field required'
+
+
+@pytest.mark.anyio
+async def test_reset_password_malformed_json(client: AsyncClient):
+    response = await client.post(
+        '/api/users/reset-password',
+        headers={
+            "Content-Type": "application/json",
+        },
+        content='{"password":'
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["type"] == "json_invalid"
+    assert error["loc"] == ["body", 12]
+    assert error["msg"] == "JSON decode error"
+    assert error["ctx"] == {"error": "Expecting value"}
+
+
+@pytest.mark.anyio
+async def test_reset_password_integrity_error(client: AsyncClient, monkeypatch, db_session):
+    user = await create_test_user(client)
+
+    with patch(
+        'routers.users.send_password_reset_email',
+        new_callable= AsyncMock
+    ) as send_mock:
+        forgot_response = await client.post(
+            '/api/users/forgot-password',
+            json={'email': user['email']}
+        )
+
+        assert forgot_response.status_code == 202
+        reset_token = send_mock.call_args.kwargs['token']
+
+    async def fail_commit():
+        raise IntegrityError(
+            'INSERT',
+            {},
+            Exception(
+                'duplicate key value violates unique constraint '
+                '"reset password token"'
+            ),
+        )
+
+    monkeypatch.setattr(db_session, 'commit', fail_commit)
+    rollback = AsyncMock(wraps=db_session.rollback)
+    monkeypatch.setattr(db_session, 'rollback', rollback)
+
+    response = await client.post(
+        '/api/users/reset-password',
+        json={
+            'token': reset_token,
+            'new_password': 'newPass123'
+        },
+    )
+
+    assert response.status_code == 500
+    assert response.json()['detail'] == 'Could not reset password.'
+    rollback.assert_awaited_once()
+
+    result = await db_session.execute(
+        select(models.User).where(models.User.id == user['id'])
+    )
+    unchanged_user = result.scalars().first()
+    assert unchanged_user is not None
+    assert verify_password('testpass123', unchanged_user.hashed_password)
+    assert unchanged_user.token_version == 1
+
+    result = await db_session.execute(
+        select(models.PasswordResetToken).where(
+            models.PasswordResetToken.token_hash == hash_reset_token(reset_token)
+        )
+    )
+    assert result.scalars().first() is not None
+
+
+@pytest.mark.anyio
 async def test_change_password_success(client: AsyncClient):
     user = await create_test_user(client)
     token = await login_test_user(client)
+
+    with patch(
+        'routers.users.send_password_reset_email',
+        new_callable=AsyncMock
+    ) as mock_send:
+        forgot_response = await client.post(
+            '/api/users/forgot-password',
+            json={'email': user['email']}
+        )
+        mock_send.assert_awaited_once()
+        reset_token = mock_send.call_args.kwargs['token']
+
+        assert forgot_response.status_code == 202
+        assert reset_token is not None
 
     response = await client.patch(
         "/api/users/me/password",
@@ -969,6 +1242,24 @@ async def test_change_password_success(client: AsyncClient):
     assert response.status_code == 200
     assert response.json() == {"message": "Password changed successfully"}
 
+    old_token_response = await client.get(
+        "/api/users/me",
+        headers=auth_header(token),
+    )
+    assert old_token_response.status_code == 401
+    assert old_token_response.json()['detail'] == "Invalid or expire token."
+
+    reset_response = await client.post(
+        '/api/users/reset-password',
+        json={
+            'token': reset_token,
+            'new_password': 'newPassword123'
+        }
+    )
+
+    assert reset_response.status_code == 400
+    assert reset_response.json()['detail'] == 'Invalid or expired reset token.'
+
     old_login = await client.post(
         "/api/users/token",
         data={"username": user["email"], "password": "testpass123"},
@@ -979,6 +1270,19 @@ async def test_change_password_success(client: AsyncClient):
     )
     assert old_login.status_code == 401
     assert new_login.status_code == 200
+    new_token = new_login.json()['access_token']
+
+    response = await client.patch(
+        "/api/users/me/password",
+        headers=auth_header(new_token),
+        json={
+            "current_password": "changedpassword123",
+            "new_password": "changedpassword123",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == 'Choose a different password from previous one.'
 
 
 @pytest.mark.anyio
@@ -997,6 +1301,173 @@ async def test_change_password_wrong_current_password(client: AsyncClient):
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Current password is incorrect."
+
+
+@pytest.mark.parametrize(
+        'password',
+        [
+            '        ',
+            '  pass  ',
+            'new  pass',
+            'new\npass',
+            'new\tpass',
+            'new\x00pass'
+        ]
+)
+@pytest.mark.anyio
+async def test_change_password_whitespace_control_character(client: AsyncClient, password: str):
+    await create_test_user(client, password='orginalPass123')
+    token = await login_test_user(client, password='orginalPass123')
+    headers = auth_header(token)
+
+    response = await client.patch(
+        '/api/users/me/password',
+        headers= headers,
+        json={
+            'current_password' : 'orginalPass123',
+            'new_password' : password
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'new_password']
+
+    response = await client.patch(
+        '/api/users/me/password',
+        headers=headers,
+        json={
+            'current_password': password,
+            'new_password': 'validNewPass123',
+        },
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'current_password']
+
+
+@pytest.mark.anyio
+async def test_change_password_invalid_fields(client: AsyncClient):
+    await create_test_user(client, password='oldPass123')
+    token = await login_test_user(client, password='oldPass123')
+    headers = auth_header(token)
+
+    response = await client.patch(
+        '/api/users/me/password',
+        headers= headers,
+        json={
+            'current_password' : 'orginalPass123',
+            'new_password' : 'lt8chr'
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'new_password']
+    assert error['ctx'] == {'min_length': 8}
+
+    response = await client.patch(
+        '/api/users/me/password',
+        headers= headers,
+        json={
+            'current_password' : 'orginalPass123',
+            'new_password' : 'x' * 65
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'new_password']
+    assert error['ctx'] == {'max_length': 64}
+
+
+@pytest.mark.anyio
+async def test_change_password_missing_fields(client: AsyncClient):
+    await create_test_user(client, password='oldPass123')
+    token = await login_test_user(client, password='oldPass123')
+    headers = auth_header(token)
+
+    response = await client.patch(
+        '/api/users/me/password',
+        headers= headers,
+        json={}
+    )
+
+    assert response.status_code == 422
+    errors = {tuple(error['loc']): error for error in response.json()['detail']}
+    assert set(errors) == {
+        ('body', 'new_password'),
+        ('body', 'current_password')
+    }
+    assert errors[('body', 'new_password')]['type'] == 'missing'
+    assert errors[('body', 'new_password')]['msg'] == 'Field required'
+    assert errors[('body', 'current_password')]['type'] == 'missing'
+    assert errors[('body', 'current_password')]['msg'] == 'Field required'
+
+
+@pytest.mark.anyio
+async def test_change_password_malformed_json(client: AsyncClient):
+    await create_test_user(client, password='oldPass123')
+    token = await login_test_user(client, password='oldPass123')
+
+    response = await client.patch(
+        '/api/users/me/password',
+        headers={
+            **auth_header(token),
+            "Content-Type": "application/json",
+        },
+        content='{"password":'
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["type"] == "json_invalid"
+    assert error["loc"] == ["body", 12]
+    assert error["msg"] == "JSON decode error"
+    assert error["ctx"] == {"error": "Expecting value"}
+
+
+@pytest.mark.anyio
+async def test_change_password_integrity_error(client: AsyncClient, monkeypatch, db_session):
+    user = await create_test_user(client, password='oldpass123')
+    token = await login_test_user(client, password='oldpass123')
+
+    async def fail_commit():
+        raise IntegrityError(
+            'INSERT',
+            {},
+            Exception(
+                'duplicate key value violates unique constraint '
+                '"reset password token"'
+            ),
+        )
+
+    monkeypatch.setattr(db_session, 'commit', fail_commit)
+    rollback = AsyncMock(wraps=db_session.rollback)
+    monkeypatch.setattr(db_session, 'rollback', rollback)
+
+    response = await client.patch(
+        '/api/users/me/password',
+        headers= auth_header(token),
+        json={
+            'current_password': 'oldpass123',
+            'new_password': 'newPass123'
+        },
+    )
+
+    assert response.status_code == 500
+    assert response.json()['detail'] == 'Could not change password.'
+    rollback.assert_awaited_once()
+
+    result = await db_session.execute(
+        select(models.User).where(models.User.id == user['id'])
+    )
+    unchanged_user = result.scalars().first()
+    assert unchanged_user is not None
+    assert verify_password('oldpass123', unchanged_user.hashed_password)
+    assert unchanged_user.token_version == 1
+
 
 @pytest.mark.anyio
 async def test_user_partial_update_success(client: AsyncClient):
@@ -1458,9 +1929,11 @@ async def test_delete_user_success(client: AsyncClient, db_session):
     assert result.scalars().all() == []
 
     result = await db_session.execute(
-        select(models.Todo).where(models.PasswordResetToken.user_id == user['id'])
+        select(models.PasswordResetToken)
+        .where(models.PasswordResetToken.user_id == user['id'])
     )
     assert result.scalars().all() == []
+
 
 @pytest.mark.anyio
 async def test_delete_user_auth_error(client: AsyncClient):
@@ -1567,47 +2040,93 @@ async def test_get_user_todos_success(client: AsyncClient):
 
 
 @pytest.mark.anyio
-async def test_get_user_todos_query_boundaries(client: AsyncClient):
+async def test_get_user_todos_query_boundaries(client: AsyncClient, db_session):
     user = await create_test_user(client)
     token = await login_test_user(client)
 
     for i in range(30):
         await create_test_todo(client, token, f'test todo {i}', f'description for todo {i}')
 
-    response = await client.get(f'/api/users/{user['id']}/todos?skip=0&limit=1&sort=date&order=desc')
+    db_result = await db_session.execute(
+        select(models.Todo)
+        .where(models.Todo.user_id == user['id'])
+        .order_by(models.Todo.id.asc())
+    )
+    todos = db_result.scalars().all()
+    assert len(todos) == 30
 
+    base_date = datetime(2024, 1, 1, tzinfo=UTC)
+    for i, todo in enumerate(todos):
+        todo.date_deployed = base_date + timedelta(days=i % 3)
+        todo.priority = i % 3 + 1
+        todo.completed = i % 2 == 0
+    await db_session.commit()
+
+    date_desc_ids = [todo.id for todo in sorted(
+        sorted(todos, key=lambda todo: todo.id),
+        key=lambda todo: todo.date_deployed,
+        reverse=True,
+    )]
+
+    pages = []
+    for skip, expected_has_more in ((0, True), (10, True), (20, False)):
+        response = await client.get(
+            f"/api/users/{user['id']}/todos"
+            f"?skip={skip}&limit=10&sort=date&order=desc"
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data['total'] == 30
+        assert data['limit'] == 10
+        assert data['skip'] == skip
+        assert data['has_more'] is expected_has_more
+        pages.extend(data['todos'])
+
+    assert [todo['id'] for todo in pages] == date_desc_ids
+    page_ids = [todo['id'] for todo in pages]
+    assert len(page_ids) == len(set(page_ids))
+
+    priority_asc_ids = [todo.id for todo in sorted(
+        sorted(todos, key=lambda todo: todo.id),
+        key=lambda todo: todo.priority,
+    )]
+    response = await client.get(
+        f"/api/users/{user['id']}/todos?limit=25&sort=priority&order=asc"
+    )
     assert response.status_code == 200
     data = response.json()
-    assert isinstance(data['todos'], list)
+    assert [todo['id'] for todo in data['todos']] == priority_asc_ids[:25]
     assert data['total'] == 30
-    assert data['limit'] == 1
-    assert data['skip'] == 0
-    assert data['sort'] == 'date'
-    assert data['order'] == 'desc'
     assert data['has_more'] is True
 
-    response = await client.get(f'/api/users/{user['id']}/todos?limit=25&sort=priority&order=asc')
-
+    state_desc_ids = [todo.id for todo in sorted(
+        sorted(todos, key=lambda todo: todo.id),
+        key=lambda todo: todo.completed,
+        reverse=True,
+    )]
+    response = await client.get(
+        f"/api/users/{user['id']}/todos?limit=25&sort=state&order=desc"
+    )
     assert response.status_code == 200
     data = response.json()
-    assert isinstance(data['todos'], list)
-    assert data['total'] == 30
-    assert data['limit'] == 25
-    assert data['skip'] == 0
-    assert data['sort'] == 'priority'
-    assert data['order'] == 'asc'
-    assert data['has_more'] is True
+    assert [todo['id'] for todo in data['todos']] == state_desc_ids[:25]
 
-    response = await client.get(f'/api/users/{user['id']}/todos?skip=999&sort=state')
-
+    response = await client.get(
+        f"/api/users/{user['id']}/todos?skip=25&limit=10&sort=date&order=desc"
+    )
     assert response.status_code == 200
     data = response.json()
-    assert isinstance(data['todos'], list)
-    assert data['total'] == 30
-    assert data['limit'] == 10
-    assert data['skip'] == 999
-    assert data['sort'] == 'state'
-    assert data['order'] == 'desc'
+    assert len(data['todos']) == 5
+    assert data['skip'] + data['limit'] > data['total']
+    assert data['has_more'] is False
+
+    response = await client.get(
+        f"/api/users/{user['id']}/todos?skip=31&limit=10&sort=date&order=desc"
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data['todos'] == []
+    assert data['skip'] == 31
     assert data['has_more'] is False
 
 
