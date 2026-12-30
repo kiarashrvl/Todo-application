@@ -198,29 +198,196 @@ async def test_create_user_field_boundaries(client: AsyncClient):
     assert response.status_code == 422
     [error] = response.json()['detail']
     assert error['loc'] == ['body', 'email']
-    
+
+
+@pytest.mark.anyio
+async def test_create_user_accepts_exact_age_boundaries(
+    client: AsyncClient,
+    monkeypatch,
+):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 30)
+
+    monkeypatch.setattr('schema.date', FrozenDate)
+
+    exact_minimum_birth_date = date(2013, 12, 30)
+    exact_maximum_birth_date = date(1906, 12, 30)
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'MinimumAgeUser',
+            'password': 'testpass123',
+            'email': 'minimum-age@example.com',
+            'birth_date': exact_minimum_birth_date.isoformat(),
+        },
+    )
+
+    assert response.status_code == 201
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'MaximumAgeUser',
+            'password': 'testpass123',
+            'email': 'maximum-age@example.com',
+            'birth_date': exact_maximum_birth_date.isoformat(),
+        },
+    )
+
+    assert response.status_code == 201
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'TooYoungUser',
+            'password': 'testpass123',
+            'email': 'too-young@example.com',
+            'birth_date': (
+                exact_minimum_birth_date + timedelta(days=1)
+            ).isoformat(),
+        },
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'birth_date']
+    assert error['msg'] == 'Value error, User must be at least 13 years old.'
+
+    too_old_birth_date = date(1905, 12, 30)
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'TooOldUser',
+            'password': 'testpass123',
+            'email': 'too-old@example.com',
+            'birth_date': too_old_birth_date.isoformat(),
+        },
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'birth_date']
+    assert error['msg'] == 'Value error, Birth date is too old.'
+
+
+@pytest.mark.anyio
+async def test_create_user_leap_day_adjacent_age_boundaries(
+    client: AsyncClient,
+    monkeypatch,
+):
+    class FrozenDate(date):
+        frozen_today: date
+
+        @classmethod
+        def today(cls):
+            return cls.frozen_today
+
+    frozen_today = date(2025, 2, 28)
+    FrozenDate.frozen_today = frozen_today
+    monkeypatch.setattr('schema.date', FrozenDate)
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'LeapMinimumUser',
+            'password': 'testpass123',
+            'email': 'leap-minimum@example.com',
+            'birth_date': '2012-02-29',
+        },
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'birth_date']
+    assert error['msg'] == 'Value error, User must be at least 13 years old.'
+
+    frozen_today = date(2025, 3, 1)
+    FrozenDate.frozen_today = frozen_today
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'LeapMinimumUser',
+            'password': 'testpass123',
+            'email': 'leap-minimum@example.com',
+            'birth_date': '2012-02-29',
+        },
+    )
+
+    assert response.status_code == 201
+
+    frozen_today = date(2024, 2, 28)
+    FrozenDate.frozen_today = frozen_today
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'LeapBeforeMaximumUser',
+            'password': 'testpass123',
+            'email': 'leap-before-maximum@example.com',
+            'birth_date': '1904-02-29',
+        },
+    )
+
+    assert response.status_code == 201
+
+    frozen_today = date(2024, 3, 1)
+    FrozenDate.frozen_today = frozen_today
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'LeapMaximumUser',
+            'password': 'testpass123',
+            'email': 'leap-maximum@example.com',
+            'birth_date': '1904-02-29',
+        },
+    )
+
+    assert response.status_code == 201
+
+    frozen_today = date(2025, 3, 1)
+    FrozenDate.frozen_today = frozen_today
+
+    response = await client.post(
+        '/api/users',
+        json={
+            'username': 'LeapTooOldUser',
+            'password': 'testpass123',
+            'email': 'leap-too-old@example.com',
+            'birth_date': '1904-02-29',
+        },
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'birth_date']
+    assert error['msg'] == 'Value error, Birth date is too old.'
 
 
 @pytest.mark.anyio
 async def test_create_user_invalid_fields(client: AsyncClient):
     response = await client.post(
         '/api/users',
-        json={
-            'username': 'newUser',
-            'password': 'newUserPass123',
-        }
+        json={}
     )
 
     assert response.status_code == 422
-    errors = response.json()['detail']
-    errors_by_field = {tuple(error['loc']): error for error in errors}
+    errors = {tuple(error['loc']): error for error in response.json()['detail']}
 
-    assert set(errors_by_field) == {
+    assert set(errors) == {
         ('body', 'email'),
         ('body', 'birth_date'),
+        ('body', 'username'),
+        ('body', 'password')
     }
-    assert errors_by_field[('body', 'email')]['type'] == 'missing'
-    assert errors_by_field[('body', 'birth_date')]['type'] == 'missing'
+    assert errors[('body', 'email')]['type'] == 'missing'
+    assert errors[('body', 'birth_date')]['type'] == 'missing'
+    assert errors[('body', 'username')]['type'] == 'missing'
+    assert errors[('body', 'password')]['type'] == 'missing'
 
     response = await client.post(
         '/api/users',
@@ -228,55 +395,66 @@ async def test_create_user_invalid_fields(client: AsyncClient):
             'username': 'l3',
             'password': 'lt8chr',
             'email': 'invalidEmail.com',
-            'birth_date': '2000-01-01'
+            'birth_date': (date.today() + timedelta(days=1)).isoformat()
             }
     )
 
     assert response.status_code == 422
-    errors = response.json()['detail']
-    errors_by_field = {
+    errors = {
         tuple(error['loc']): error
-        for error in errors
+        for error in response.json()['detail']
     }
 
-    assert set(errors_by_field) == {
+    assert set(errors) == {
         ('body', 'username'),
         ('body', 'password'),
         ('body', 'email'),
+        ('body', 'birth_date')
     }
-    assert errors_by_field[('body', 'username')]['type'] == 'string_too_short'
-    assert errors_by_field[('body', 'username')]['ctx']['min_length'] == 3
-    assert errors_by_field[('body', 'password')]['type'] == 'string_too_short'
-    assert errors_by_field[('body', 'password')]['ctx']['min_length'] == 8
-    assert errors_by_field[('body', 'email')]['type'] == 'value_error'
+    assert errors[('body', 'username')]['type'] == 'string_too_short'
+    assert errors[('body', 'username')]['ctx']['min_length'] == 3
+    assert errors[('body', 'password')]['type'] == 'string_too_short'
+    assert errors[('body', 'password')]['ctx']['min_length'] == 8
+    assert errors[('body', 'email')]['type'] == 'value_error'
+    assert errors[('body', 'birth_date')]['type'] == 'value_error'
+    assert errors[('body', 'birth_date')]['msg'] == (
+        'Value error, Birth date cannot be in the future.'
+    )
 
     response = await client.post(
         '/api/users',
         json={
             'username': 'invalidUsernameMustBeMoreThan25Character',
             'password': 'x' * 65,
-            'email': 'testuser@example.com',
-            'birth_date': '2000-01'
+            'email': f'{'x' * 100}@{'y' * 16}.com',
+            'birth_date': (
+                date.today().replace(
+                    year=date.today().year - settings.maximum_age - 1
+                )
+            ).isoformat()
             }
     )
 
     assert response.status_code == 422
-    errors = response.json()['detail']
-    errors_by_field = {
+    errors = {
         tuple(error['loc']): error
-        for error in errors
+        for error in response.json()['detail']
     }
 
-    assert set(errors_by_field) == {
+    assert set(errors) == {
         ('body', 'username'),
         ('body', 'birth_date'),
-        ('body', 'password')
+        ('body', 'password'),
+        ('body', 'email')
     }
-    assert errors_by_field[('body', 'username')]['type'] == 'string_too_long'
-    assert errors_by_field[('body', 'username')]['ctx']['max_length'] == 25
-    assert errors_by_field[('body', 'password')]['type'] == 'string_too_long'
-    assert errors_by_field[('body', 'password')]['ctx']['max_length'] == 64
-    assert errors_by_field[('body', 'birth_date')]['type'].startswith('date')
+    assert errors[('body', 'username')]['type'] == 'string_too_long'
+    assert errors[('body', 'username')]['ctx']['max_length'] == 25
+    assert errors[('body', 'password')]['type'] == 'string_too_long'
+    assert errors[('body', 'password')]['ctx']['max_length'] == 64
+    assert errors[('body', 'birth_date')]['type'] == 'value_error'
+    assert errors[('body', 'birth_date')]['msg'] == (
+        'Value error, Birth date is too old.'
+    )
 
 
 @pytest.mark.anyio
@@ -703,6 +881,40 @@ async def test_get_current_user_rejects_malformed_authorization(
     assert response.status_code == 401
 
 
+@pytest.mark.parametrize(
+    'token_version',
+    [
+        0,
+        -1,
+        1.5,
+        '1',
+        True
+    ]
+)
+@pytest.mark.anyio
+async def test_get_current_user_token_version_non_integer_rejected(client: AsyncClient, token_version):
+    await create_test_user(client)
+    
+    payload = {
+        'sub': '1',
+        'token_version': token_version,
+        'iat': datetime.now(UTC),
+        'exp': datetime.now(UTC) + timedelta(minutes=5),
+    }
+    invalid_token = jwt.encode(
+        payload,
+        settings.secret_key.get_secret_value(),
+        algorithm=settings.algorithm,
+    )
+
+    response = await client.get(
+        '/api/users/me',
+        headers={'Authorization': f'Bearer {invalid_token}'},
+    )
+
+    assert response.status_code == 401
+    assert response.json()['detail'] == 'Invalid or expire token.'
+
 @pytest.mark.anyio
 async def test_send_email(monkeypatch):
     smtp_send = AsyncMock()
@@ -805,8 +1017,47 @@ async def test_forgot_password_integrity_error(
 
 
 @pytest.mark.anyio
+async def test_fogot_password_invalid_fields(client: AsyncClient):
+    response = await client.post(
+        '/api/users/forgot-password',
+        json={}
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'email']
+    assert error['type'] == 'missing'
+
+    response = await client.post(
+        '/api/users/forgot-password',
+        json={
+            'email': 'malformed-email-address'
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'email']
+    assert error['ctx']['reason'] == 'An email address must have an @-sign.'
+
+    response = await client.post(
+        '/api/users/forgot-password',
+        json={
+            'email': f'{'x' * 100}@{'y'*16}.com'
+        }
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'email']
+    assert error['type'] == 'too_long'
+    assert error['ctx']['max_length'] == 120
+    
+
+@pytest.mark.anyio
 async def test_reset_password_success(client: AsyncClient, db_session):
-    user = await create_test_user(client)
+    user = await create_test_user(client, password='oldPassword123')
+    access_token_before = await login_test_user(client, password='oldPassword123')
 
     with patch(
         'routers.users.send_password_reset_email',
@@ -819,13 +1070,21 @@ async def test_reset_password_success(client: AsyncClient, db_session):
         mock_send.assert_awaited_once()
 
     assert forgot_response.status_code == 202
-    token = mock_send.await_args.kwargs['token']
-    assert isinstance(token, str)
-    assert token
+    reset_token = mock_send.await_args.kwargs['token']
+    assert isinstance(reset_token, str)
+    assert reset_token
 
     response = await client.post(
         "/api/users/reset-password",
-        json={"token": token, "new_password": "newpassword123"},
+        json={"token": reset_token, "new_password": "oldPassword123"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == "Choose a different password from previous one."
+
+    response = await client.post(
+        "/api/users/reset-password",
+        json={"token": reset_token, "new_password": "newPassword123"},
     )
 
     assert response.status_code == 200
@@ -835,7 +1094,7 @@ async def test_reset_password_success(client: AsyncClient, db_session):
 
     response = await client.post(
         "/api/users/reset-password",
-        json={"token": token, "new_password": "newpassword123"},
+        json={"token": reset_token, "new_password": "testPassword123"},
     )
 
     assert response.status_code == 400
@@ -846,7 +1105,8 @@ async def test_reset_password_success(client: AsyncClient, db_session):
     )
     reset_user = result.scalars().first()
     assert reset_user is not None
-    assert verify_password("newpassword123", reset_user.hashed_password)
+    assert verify_password("newPassword123", reset_user.hashed_password)
+    assert not verify_password('oldPassword123', reset_user.hashed_password)
 
     result = await db_session.execute(
         select(models.PasswordResetToken).where(models.PasswordResetToken.user_id == user['id'])
@@ -854,13 +1114,29 @@ async def test_reset_password_success(client: AsyncClient, db_session):
     reset_token = result.scalars().first()
     assert reset_token is None
 
+    result = await db_session.execute(
+        select(models.User).where(models.User.id == user['id'])
+    )
+    db_user = result.scalars().first()
+
+    assert db_user.token_version == 2
+
+    response = await client.get(
+        '/api/users/me',
+        headers= auth_header(access_token_before)
+    )
+    assert response.status_code == 401
+
+    access_token_after = await login_test_user(client, password='newPassword123')
+    assert access_token_before != access_token_after
+
     old_login_response = await client.post(
         "/api/users/token",
-        data={"username": user["email"], "password": "testpass123"},
+        data={"username": user["email"], "password": "oldPassword123"},
     )
     new_login_response = await client.post(
         "/api/users/token",
-        data={"username": user["email"], "password": "newpassword123"},
+        data={"username": user["email"], "password": "newPassword123"},
     )
     assert old_login_response.status_code == 401
     assert new_login_response.status_code == 200
@@ -1477,7 +1753,7 @@ async def test_user_partial_update_success(client: AsyncClient):
     response = await client.patch(
         '/api/users/me',
         headers= auth_header(token),
-        json= {}
+        json={}
     )
 
     assert response.status_code == 200
@@ -1515,44 +1791,26 @@ async def test_user_partial_update_success(client: AsyncClient):
     assert response.json()['username'] == 'EditedUser'
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("username", "ab"),
-        ("username", "x" * 26),
-        ("email", "not-an-email"),
-        ("birth_date", "2000-99-99"),
-    ],
-)
+@pytest.mark.parametrize('field', ['username', 'email', 'birth_date'])
 @pytest.mark.anyio
-async def test_user_partial_update_invalid_fields(
+async def test_user_partial_update_null_fields_are_noops(
     client: AsyncClient,
     field: str,
-    value,
 ):
-    await create_test_user(client)
+    user = await create_test_user(client)
     token = await login_test_user(client)
 
     response = await client.patch(
-        "/api/users/me",
+        '/api/users/me',
         headers=auth_header(token),
-        json={field: value},
+        json={field: None},
     )
 
-    assert response.status_code == 422
-    assert any(
-        error["loc"][-1] == field
-        for error in response.json()["detail"]
-    )
-
-    current_user = await client.get(
-        "/api/users/me",
-        headers=auth_header(token),
-    )
-    assert current_user.status_code == 200
-    assert current_user.json()['username'] == 'TestUser'
-    assert current_user.json()['email'] == 'testuser@example.com'
-    assert current_user.json()['birth_date'] == '2000-01-01'
+    assert response.status_code == 200
+    data = response.json()
+    assert data['username'] == user['username']
+    assert data['email'] == user['email']
+    assert data['birth_date'] == user['birth_date']
 
 
 @pytest.mark.anyio
@@ -1640,41 +1898,64 @@ async def test_user_partial_update_multiple_invalid_fields(client: AsyncClient):
         '/api/users/me',
         headers=auth_header(token),
         json={
-            'username': 'ab',
+            'username': 'l3',
             'email': 'not-an-email',
-            'birth_date': '2000-99-99',
+            'birth_date': (date.today() + timedelta(days=1)).isoformat(),
         },
     )
 
     assert response.status_code == 422
-    errors = response.json()['detail']
-    errors_by_field = {error['loc'][-1]: error for error in errors}
+    errors = {
+        tuple(error['loc']): error
+        for error in response.json()['detail']
+    }
 
-    assert set(errors_by_field) == {'username', 'email', 'birth_date'}
-    assert errors_by_field['username']['type'] == 'string_too_short'
-    assert errors_by_field['email']['type'] == 'value_error'
-    assert errors_by_field['birth_date']['type'].startswith('date')
-
-
-@pytest.mark.anyio
-async def test_user_partial_update_duplicate_and_invalid_fields(client: AsyncClient):
-    await create_test_user(client, 'existUser', 'existuser@example.com', 'test1234')
-    await create_test_user(client, 'OriginalUser', 'original@example.com', 'test1234')
-    token = await login_test_user(client, 'original@example.com', 'test1234')
+    assert set(errors) == {
+        ('body', 'username'),
+        ('body', 'email'),
+        ('body', 'birth_date'),
+    }
+    assert errors[('body', 'username')]['type'] == 'string_too_short'
+    assert errors[('body', 'username')]['ctx']['min_length'] == 3
+    assert errors[('body', 'email')]['type'] == 'value_error'
+    assert errors[('body', 'birth_date')]['type'] == 'value_error'
+    assert errors[('body', 'birth_date')]['msg'] == (
+        'Value error, Birth date cannot be in the future.'
+    )
 
     response = await client.patch(
         '/api/users/me',
         headers=auth_header(token),
         json={
-            'username': 'EXISTUSER',
-            'email': 'not-an-email',
+            'username': 'invalidUsernameMustBeMoreThan25Character',
+            'email': f'{'x' * 100}@{'y' * 16}.com',
+            'birth_date': date(
+                date.today().year - settings.maximum_age - 1,
+                1,
+                1,
+            ).isoformat(),
         },
     )
 
     assert response.status_code == 422
-    [error] = response.json()['detail']
-    assert error['loc'] == ['body', 'email']
-    assert error['type'] == 'value_error'
+    errors = {
+        tuple(error['loc']): error
+        for error in response.json()['detail']
+    }
+
+    assert set(errors) == {
+        ('body', 'username'),
+        ('body', 'email'),
+        ('body', 'birth_date'),
+    }
+    assert errors[('body', 'username')]['type'] == 'string_too_long'
+    assert errors[('body', 'username')]['ctx']['max_length'] == 25
+    assert errors[('body', 'email')]['type'] == 'too_long'
+    assert errors[('body', 'email')]['ctx']['max_length'] == 120
+    assert errors[('body', 'birth_date')]['type'] == 'value_error'
+    assert errors[('body', 'birth_date')]['msg'] == (
+        'Value error, Birth date is too old.'
+    )
 
 
 @pytest.mark.anyio

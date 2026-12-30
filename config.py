@@ -27,4 +27,7 @@ class Settings(BaseSettings):
 
     frontend_url: str = 'http://localhost:8000'
 
+    minimum_age: int = 13
+    maximum_age: int = 120
+
 settings = Settings()

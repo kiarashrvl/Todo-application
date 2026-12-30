@@ -258,6 +258,12 @@ async def reset_password(
             detail="Invalid or expired reset token."
         )
 
+    if verify_password(request_data.new_password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a different password from previous one."
+        )
+    
     user.hashed_password = hash_password(request_data.new_password)
     user.token_version +=1
 
