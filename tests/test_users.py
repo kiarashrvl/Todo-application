@@ -1,16 +1,20 @@
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import jwt
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import email_utils
 import models
-from auth import hash_reset_token, verify_password
+from auth import hash_password, hash_reset_token, verify_password
 from config import settings
+from database import get_db
+from main import app
 from tests.conftest import (
     auth_header,
     create_test_todo,
@@ -510,6 +514,129 @@ async def test_create_user_rejects_invalid_username_password_whitespace(
         ('body', 'username'),
         ('body', 'password'),
     }
+
+
+@pytest.mark.parametrize(
+    ('first_user', 'second_user'),
+    [
+        (
+            {
+                'username': 'ConcurrentEmailUser',
+                'email': 'concurrent-email@example.com',
+                'password': 'firstPassword123',
+                'birth_date': '2000-01-01',
+            },
+            {
+                'username': 'DifferentEmailUser',
+                'email': 'CONCURRENT-EMAIL@EXAMPLE.COM',
+                'password': 'secondPassword123',
+                'birth_date': '2000-01-01',
+            },
+        ),
+        (
+            {
+                'username': 'ConcurrentNameUser',
+                'email': 'concurrent-name-one@example.com',
+                'password': 'firstPassword123',
+                'birth_date': '2000-01-01',
+            },
+            {
+                'username': 'CONCURRENTNAMEUSER',
+                'email': 'concurrent-name-two@example.com',
+                'password': 'secondPassword123',
+                'birth_date': '2000-01-01',
+            },
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_create_user_concurrent_requests(
+    client: AsyncClient,
+    test_engine,
+    first_user: dict,
+    second_user: dict,
+):
+    session_factory = async_sessionmaker(
+        bind=test_engine,
+        expire_on_commit=False
+    )
+
+    async def override_get_db():
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        responses = await asyncio.gather(
+            client.post('/api/users', json=first_user),
+            client.post('/api/users', json=second_user),
+        )
+
+        status_codes = sorted(response.status_code for response in responses)
+        assert status_codes in ([201, 400], [201, 409])
+
+        loser = next(response for response in responses if response.status_code != 201)
+        assert loser.json() in (
+            {'detail': 'Email already exist.'},
+            {'detail': 'Username already exist.'},
+            {'detail': 'Email or username already exist.'},
+        )
+        winner = next(response for response in responses if response.status_code == 201)
+        winner_username = winner.json()['username']
+
+        async with session_factory() as verification_session:
+            result = await verification_session.execute(
+                select(models.User)
+                .where(
+                    or_(
+                        func.lower(models.User.username).in_([
+                            first_user['username'].lower(),
+                            second_user['username'].lower(),
+                        ]),
+                        func.lower(models.User.email).in_([
+                            first_user['email'].lower(),
+                            second_user['email'].lower(),
+                        ]),
+                    )
+                )
+            )
+            verification_users = result.scalars().all()
+            assert len(verification_users) == 1
+            assert verification_users[0].username == winner_username
+
+            winning_password = (
+                first_user['password']
+                if winner_username == first_user['username']
+                else second_user['password']
+            )
+            assert verify_password(
+                winning_password,
+                verification_users[0].hashed_password,
+            )
+
+    finally:
+        async with session_factory() as cleanup_session:
+            result = await cleanup_session.execute(
+                select(models.User)
+                .where(
+                    or_(
+                        func.lower(models.User.username).in_([
+                            first_user['username'].lower(),
+                            second_user['username'].lower(),
+                        ]),
+                        func.lower(models.User.email).in_([
+                            first_user['email'].lower(),
+                            second_user['email'].lower(),
+                        ]),
+                    )
+                )
+            )
+            cleanup_users = result.scalars().all()
+            for cleanup_user in cleanup_users:
+                await cleanup_session.delete(cleanup_user)
+            if cleanup_users:
+                await cleanup_session.commit()
 
 
 @pytest.mark.anyio
@@ -1052,7 +1179,88 @@ async def test_fogot_password_invalid_fields(client: AsyncClient):
     assert error['loc'] == ['body', 'email']
     assert error['type'] == 'too_long'
     assert error['ctx']['max_length'] == 120
-    
+
+
+@pytest.mark.anyio
+async def test_forgot_password_concurrent_requests(
+    client: AsyncClient, 
+    test_engine
+):
+    session_factory = async_sessionmaker(
+        bind=test_engine,
+        expire_on_commit=False
+    )
+
+    async with session_factory() as setup_session:
+        new_user = models.User(
+            username='concurrentTestUser',
+            email='concurrent@example.com',
+            hashed_password=hash_password('testPassword123'),
+            birth_date=date(2000,1,1)
+        )
+
+        setup_session.add(new_user)
+        await setup_session.flush()
+        await setup_session.commit()
+        user_id = new_user.id
+
+    async def override_get_db():
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        with patch(
+            'routers.users.send_password_reset_email',
+            new_callable= AsyncMock
+        ) as mock_send:
+            responses = await asyncio.gather(
+                client.post(
+                    '/api/users/forgot-password',
+                    json={
+                        'email': new_user.email
+                    }
+                ),
+                client.post(
+                    '/api/users/forgot-password',
+                    json={
+                        'email': new_user.email
+                    }
+                )
+            )
+
+            assert sorted(response.status_code for response in responses) == [202, 202]
+            assert mock_send.await_count == 2
+
+            sent_tokens = [
+                call.kwargs['token']
+                for call in mock_send.await_args_list
+            ]
+
+        async with session_factory() as verification_session:
+            result = await verification_session.execute(
+                select(models.PasswordResetToken).where(
+                    models.PasswordResetToken.user_id == user_id
+                )
+            )
+            stored_tokens = result.scalars().all()
+
+        assert len(stored_tokens) == 1
+        assert stored_tokens[0].token_hash in {
+            hash_reset_token(token)
+            for token in sent_tokens
+        }
+    finally:
+        async with session_factory() as cleanup_session:
+            result = await cleanup_session.execute(
+                select(models.User).where(models.User.id == user_id)
+            )
+            cleanup_user = result.scalars().first()
+            if cleanup_user is not None:
+                await cleanup_session.delete(cleanup_user)
+                await cleanup_session.commit()
+
 
 @pytest.mark.anyio
 async def test_reset_password_success(client: AsyncClient, db_session):
@@ -1488,6 +1696,90 @@ async def test_reset_password_integrity_error(client: AsyncClient, monkeypatch, 
 
 
 @pytest.mark.anyio
+async def test_reset_password_concurrent_request(
+    client: AsyncClient,
+    test_engine,
+):
+    session_factory = async_sessionmaker(
+        bind=test_engine,
+        expire_on_commit=False,
+    )
+    reset_token = 'concurrent-reset-token'
+    first_password = 'firstPassword123'
+    second_password = 'secondPassword123'
+
+    async with session_factory() as setup_session:
+        user = models.User(
+            username='ConcurrentResetUser',
+            email='concurrent-reset@example.com',
+            hashed_password=hash_password('oldPassword123'),
+            birth_date=date(2000, 1, 1),
+        )
+        setup_session.add(user)
+        await setup_session.flush()
+        setup_session.add(
+            models.PasswordResetToken(
+                user_id=user.id,
+                token_hash=hash_reset_token(reset_token),
+                expires_at=datetime.now(UTC) + timedelta(minutes=10),
+            )
+        )
+        await setup_session.commit()
+        user_id = user.id
+
+    async def override_get_db():
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        responses = await asyncio.gather(
+            client.post(
+                '/api/users/reset-password',
+                json={
+                    'token': reset_token,
+                    'new_password': first_password,
+                },
+            ),
+            client.post(
+                '/api/users/reset-password',
+                json={
+                    'token': reset_token,
+                    'new_password': second_password,
+                },
+            ),
+        )
+
+        assert sorted(response.status_code for response in responses) == [200, 400]
+        assert [response.json() for response in responses].count(
+            {'detail': 'Invalid or expired reset token.'}
+        ) == 1
+
+        async with session_factory() as verification_session:
+            result = await verification_session.execute(
+                select(models.User).where(models.User.id == user_id)
+            )
+            updated_user = result.scalars().one()
+            assert updated_user.token_version == 2
+
+            passwords = [
+                verify_password(first_password, updated_user.hashed_password),
+                verify_password(second_password, updated_user.hashed_password),
+            ]
+            assert passwords.count(True) == 1
+    finally:
+        async with session_factory() as cleanup_session:
+            result = await cleanup_session.execute(
+                select(models.User).where(models.User.id == user_id)
+            )
+            cleanup_user = result.scalars().first()
+            if cleanup_user is not None:
+                await cleanup_session.delete(cleanup_user)
+                await cleanup_session.commit()
+
+
+@pytest.mark.anyio
 async def test_change_password_success(client: AsyncClient):
     user = await create_test_user(client)
     token = await login_test_user(client)
@@ -1743,6 +2035,102 @@ async def test_change_password_integrity_error(client: AsyncClient, monkeypatch,
     assert unchanged_user is not None
     assert verify_password('oldpass123', unchanged_user.hashed_password)
     assert unchanged_user.token_version == 1
+
+
+@pytest.mark.anyio
+async def test_change_password_concurrent_requests(client: AsyncClient, test_engine):
+    session_factory = async_sessionmaker(
+        bind=test_engine,
+        expire_on_commit=False
+    )
+
+    async with session_factory() as setup_session:
+        user = models.User(
+            username= 'concurrentTestUser',
+            email= 'concurrent@example.com',
+            hashed_password= hash_password('oldPassword123'),
+            birth_date= date(2000,1,1)
+        )
+
+        setup_session.add(user)
+        await setup_session.flush()
+        await setup_session.commit()
+        user_id = user.id
+
+    first_password = 'firstPassword'
+    second_password = 'secondPassword'
+    
+    async def override_get_db():
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    login_response = await client.post(
+        '/api/users/token',
+        data={
+            'username': user.email,
+            'password': 'oldPassword123'
+        }
+    )
+
+    assert login_response.status_code == 200
+    access_token = login_response.json()['access_token']
+    headers = auth_header(access_token)
+
+    try: 
+        responses = await asyncio.gather(
+            client.patch(
+                '/api/users/me/password',
+                headers= headers,
+                json={
+                    'current_password': 'oldPassword123',
+                    'new_password': first_password
+                }
+            ),
+            client.patch(
+                '/api/users/me/password',
+                headers= headers,
+                json={
+                    'current_password': 'oldPassword123',
+                    'new_password': second_password
+                }
+            )
+        )
+
+        status_codes = sorted(response.status_code for response in responses)
+        assert status_codes == [200, 400] or status_codes == [200, 401]
+
+        loser = next(response for response in responses if response.status_code != 200)
+        assert loser.json() in (
+            {'detail': 'Current password is incorrect.'},
+            {'detail': 'Invalid or expire token.'},
+        )
+
+        async with session_factory() as verification_session:
+            result = await verification_session.execute(
+                select(models.User)
+                .where(models.User.id == user_id)
+            )
+            updated_user = result.scalars().one()
+            assert updated_user.token_version == 2
+
+            passwords = [
+                verify_password(first_password, updated_user.hashed_password),
+                verify_password(second_password, updated_user.hashed_password)
+            ]
+            assert passwords.count(True) == 1
+
+    finally:
+        async with session_factory() as cleanup_session:
+            result = await cleanup_session.execute(
+                select(models.User)
+                .where(models.User.id == user_id)
+            )
+            cleanup_user = result.scalars().first()
+            if cleanup_user is not None:
+                await cleanup_session.delete(cleanup_user)
+                await cleanup_session.commit()
 
 
 @pytest.mark.anyio
@@ -2189,6 +2577,14 @@ async def test_delete_user_success(client: AsyncClient, db_session):
     token = await login_test_user(client)
     await create_test_todo(client, token, 'first todo')
     await create_test_todo(client, token, 'second todo')
+
+    db_session.add(
+    models.PasswordResetToken(
+        user_id=user['id'],
+        token_hash=hash_reset_token('test-reset-token'),
+        expires_at=datetime.now(UTC) + timedelta(minutes=10))
+    )
+    await db_session.commit()
 
     response = await client.delete(
         '/api/users/me',

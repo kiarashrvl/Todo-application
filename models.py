@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -32,6 +32,18 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+
+
+Index(
+    'uq_users_email_lower',
+    func.lower(User.email),
+    unique=True,
+)
+Index(
+    'uq_users_username_lower',
+    func.lower(User.username),
+    unique=True,
+)
 
     
 class Todo(Base):

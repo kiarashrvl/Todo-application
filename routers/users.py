@@ -93,6 +93,7 @@ async def create_user(
     result = await db.execute(
         select(models.User)
         .where(func.lower(models.User.email) == user.email.lower())
+        .with_for_update()
     )
     existing_email = result.scalars().first()
     if existing_email:
@@ -170,6 +171,7 @@ async def forgot_password(
     result = await db.execute(
         select(models.User)
         .where(func.lower(models.User.email) == request_data.email.lower())
+        .with_for_update()
     )
     user = result.scalars().first()
 
@@ -221,6 +223,7 @@ async def reset_password(
     result = await db.execute(
         select(models.PasswordResetToken)
         .where(models.PasswordResetToken.token_hash == token_hash)
+        .with_for_update()
     )
     reset_token = result.scalars().first()
 
@@ -291,20 +294,28 @@ async def change_password(
     current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)]
 ):
-    if not verify_password(password_data.current_password, current_user.hashed_password):
+    result = await db.execute(
+        select(models.User)
+        .where(models.User.id == current_user.id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    user = result.scalars().one()
+
+    if not verify_password(password_data.current_password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect."
         )
 
-    if verify_password(password_data.new_password, current_user.hashed_password):
+    if verify_password(password_data.new_password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Choose a different password from previous one."
         )
     
-    current_user.hashed_password = hash_password(password_data.new_password)
-    current_user.token_version += 1
+    user.hashed_password = hash_password(password_data.new_password)
+    user.token_version += 1
 
     await db.execute(
         sql_delete(models.PasswordResetToken)
